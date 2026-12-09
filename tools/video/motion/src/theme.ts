@@ -28,7 +28,7 @@ export const ramp = (f: number, a: number, b: number) => interpolate(f, [a, b], 
 
 export type Word = {w: string; s: number; e: number};
 export type Beat = {id: string; title: string; start: number; dur: number; pre: number; narr: number; audio: string; words: Word[]};
-export const DATA = data as {fps: number; total: number; beats: Beat[]};
+export const DATA = data as {fps: number; total: number; drop: number; beats: Beat[]};
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9$]/g, '');
 /** Local time (seconds from the beat start) at which the n-th word starting with `prefix` is spoken. */

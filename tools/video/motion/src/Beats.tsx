@@ -44,7 +44,7 @@ const Balance: React.FC<{at: number}> = ({at}) => {
   const f = useCurrentFrame();
   const {fps} = useVideoConfig();
   const s = spring({frame: f - sec(at), fps, config: {damping: 16}});
-  const v = interpolate(f, [sec(at) + 6, sec(at) + 26], [0.04, 0.046], clamp);
+  const v = interpolate(f, [sec(at) + 6, sec(at) + 26], [0.051, 0.054], clamp);
   if (s <= 0) return null;
   return (
     <div style={{position: 'absolute', left: 150, top: 700, display: 'flex', alignItems: 'center', gap: 20, opacity: s, transform: `scale(${0.9 + 0.1 * s})`, transformOrigin: 'left center'}}>
@@ -60,10 +60,11 @@ const Balance: React.FC<{at: number}> = ({at}) => {
 const Rules: React.FC<{beat: Beat}> = ({beat}) => {
   const f = useCurrentFrame();
   const {fps} = useVideoConfig();
+  const t0 = wordAt(beat, 'three') + 0.3;
   const rules = [
-    {at: wordAt(beat, 'Copycats'), t: 'Check the exact address', d: 'Copycats copy names and logos'},
-    {at: wordAt(beat, 'coins'), t: 'Make sure you can sell', d: 'Some tokens can never be sold'},
-    {at: wordAt(beat, 'never'), t: 'Never share your recovery phrase', d: 'No real app will ever ask for it'},
+    {at: t0, t: 'Check the exact address', d: 'Copycats copy names and logos'},
+    {at: t0 + 1.2, t: 'Make sure you can sell', d: 'Some tokens can never be sold'},
+    {at: t0 + 2.4, t: 'Never share your recovery phrase', d: 'No real app will ever ask for it'},
   ];
   return (
     <div style={{position: 'absolute', left: 150, top: 470, width: 800, display: 'flex', flexDirection: 'column', gap: 16}}>
@@ -126,20 +127,20 @@ export const CFG: Record<string, Cfg> = {
     ],
     segs: [
       {clip: 'v01-hook', from: 9.4, to: 13.7},
-      {clip: 'v01-hook', from: 14.3, to: 14.8},
-      {clip: 'v02-verdict', from: 0.3, to: 2.6, rate: 1.2},
-      {clip: 'v02-verdict', from: 3.0, hold: 2.4},
-      {clip: 'v02-verdict', from: 3.0, to: 7.6, rate: 2.5},
+      {clip: 'v01-hook', from: 14.4, to: 14.9},
+      {clip: 'v02-verdict', from: 0.3, to: 2.6},
+      {clip: 'v02-verdict', from: 3.0, hold: 3.5},
+      {clip: 'v02-verdict', from: 3.0, to: 7.6, rate: 3.0},
       {clip: 'v02-verdict', from: 7.6, hold: 1.5},
-      {clip: 'v02-verdict', from: 7.6, to: 11.6, rate: 3.5},
-      {clip: 'v02-verdict', from: 12.0, hold: 1.6},
+      {clip: 'v02-verdict', from: 7.6, to: 11.6, rate: 5.0},
+      {clip: 'v02-verdict', from: 12.0, hold: 1.9},
     ],
     callouts: [
-      {seg: 0, c0: 10.5, c1: 13.1, box: [0.165, 0.845, 0.3, 0.94], label: 'Share → Tailcheck', zoom: 1.55},
+      {seg: 0, c0: 10.5, c1: 13.1, box: [0.165, 0.845, 0.3, 0.94], label: 'Share → Tailcheck', zoom: 1.55, sfx: 'click'},
       {seg: 2, c0: 0.5, c1: 2.6, box: [0.03, 0.295, 0.97, 0.385], label: 'Caution, in plain English', zoom: 1.3},
-      {seg: 3, c0: 0.0, c1: 2.4, box: [0.03, 0.4, 0.97, 0.57], label: 'Minutes old · little money behind it', zoom: 1.3},
+      {seg: 3, c0: 0.0, c1: 3.5, box: [0.03, 0.4, 0.97, 0.57], label: 'Minutes old · little money behind it', zoom: 1.3},
       {seg: 5, c0: 0.0, c1: 1.5, box: [0.8, 0.2, 0.885, 0.31], label: 'Points add up to the score', zoom: 1.55},
-      {seg: 6, c0: 10.6, c1: 17.2, box: [0.0, 0.7, 1.0, 0.965], label: 'Tap ? to learn the word', zoom: 1.25},
+      {seg: 6, c0: 10.6, c1: 21.0, box: [0.0, 0.7, 1.0, 0.965], label: 'Tap ? to learn the word', zoom: 1.25},
     ],
   },
   'v03-copycat': {
@@ -152,8 +153,8 @@ export const CFG: Record<string, Cfg> = {
       {at: wordAt(b, 'takes'), text: 'One tap to the real coin'},
     ],
     segs: [
-      {clip: 'v03-copycat', from: 4.6, to: 13.2, rate: 1.25},
-      {clip: 'v03-copycat', from: 13.6, to: 22.0, rate: 1.35},
+      {clip: 'v03-copycat', from: 4.6, to: 13.2, rate: 1.1},
+      {clip: 'v03-copycat', from: 13.6, to: 22.0, rate: 1.25},
     ],
     callouts: [
       {seg: 0, c0: 9.6, c1: 12.9, box: [0.03, 0.735, 0.97, 0.8], label: 'Copycat, flagged before you open it', tone: 'red', zoom: 1.4},
@@ -169,13 +170,13 @@ export const CFG: Record<string, Cfg> = {
     bullets: (b) => [{at: wordAt(b, 'red'), text: 'No way to sell? Red flag.', tone: 'red'}],
     extra: (b) => <QuoteCard at={wordAt(b, 'hundred')} />,
     segs: [
-      {clip: 'v04-exit', from: 0.5, to: 4.8, rate: 1.3},
-      {clip: 'v04-exit', from: 4.8, hold: 2.9},
-      {clip: 'v03-copycat', from: 17.0, hold: 3.6},
+      {clip: 'v04-exit', from: 0.5, to: 4.8, rate: 1.2},
+      {clip: 'v04-exit', from: 4.8, hold: 3.4},
+      {clip: 'v03-copycat', from: 17.0, hold: 4.3},
     ],
     callouts: [
-      {seg: 1, c0: 0.0, c1: 2.9, box: [0.03, 0.505, 0.95, 0.55], label: 'Live sell quote from Jupiter', zoom: 1.5},
-      {seg: 2, c0: 0.2, c1: 3.6, box: [0.035, 0.655, 0.965, 0.727], label: 'No way to sell → red flag', tone: 'red', zoom: 1.45},
+      {seg: 1, c0: 0.0, c1: 3.4, box: [0.03, 0.505, 0.95, 0.55], label: 'Live sell quote from Jupiter', zoom: 1.5},
+      {seg: 2, c0: 0.2, c1: 4.3, box: [0.035, 0.655, 0.965, 0.727], label: 'No way to sell → red flag', tone: 'red', zoom: 1.45},
     ],
   },
   'v05-scan': {
@@ -184,14 +185,14 @@ export const CFG: Record<string, Cfg> = {
     bullets: () => [],
     extra: (b) => <Ways beat={b} />,
     segs: [
-      {clip: 'v05-scan', from: 5.6, to: 7.2},
-      {clip: 'v05-scan', from: 10.6, to: 17.9, rate: 1.5},
-      {clip: 'v05-scan', from: 17.9, hold: 1.4},
+      {clip: 'v05-scan', from: 5.6, to: 7.2, rate: 0.8},
+      {clip: 'v05-scan', from: 10.6, to: 17.9, rate: 1.15},
+      {clip: 'v05-scan', from: 17.9, hold: 1.8},
     ],
     callouts: [
       {seg: 0, c0: 5.7, c1: 7.2, box: [0.2, 0.625, 0.8, 0.675], label: 'Camera or screenshot', zoom: 1.35},
-      {seg: 1, c0: 11.8, c1: 14.0, box: [0.0, 0.615, 0.345, 0.775], label: 'A QR in your photos', zoom: 1.45},
-      {seg: 2, c0: 0.0, c1: 1.4, box: [0.03, 0.2, 0.97, 0.29], label: 'Verdict in seconds', zoom: 1.3},
+      {seg: 1, c0: 11.8, c1: 14.0, box: [0.0, 0.615, 0.345, 0.775], label: 'A QR in your photos', zoom: 1.45, sfx: 'scan'},
+      {seg: 2, c0: 0.0, c1: 1.8, box: [0.03, 0.2, 0.97, 0.29], label: 'Verdict in seconds', zoom: 1.3},
     ],
   },
   'v06-radar': {
@@ -203,13 +204,13 @@ export const CFG: Record<string, Cfg> = {
       {at: wordAt(b, 'hidden'), text: 'High-risk hidden by default'},
     ],
     segs: [
-      {clip: 'v06-radar', from: 0.4, to: 3.0, rate: 0.75},
-      {clip: 'v06-radar', from: 3.0, hold: 2.6},
-      {clip: 'v06-radar', from: 3.0, to: 7.4, rate: 1.8},
+      {clip: 'v06-radar', from: 0.4, to: 3.0, rate: 0.7},
+      {clip: 'v06-radar', from: 3.0, hold: 3.3},
+      {clip: 'v06-radar', from: 3.0, to: 7.0, rate: 2.5},
     ],
     callouts: [
       {seg: 0, c0: 0.8, c1: 3.0, box: [0.03, 0.178, 0.97, 0.227], label: 'Trending · Just launched', zoom: 1.3},
-      {seg: 1, c0: 0.0, c1: 2.6, box: [0.03, 0.242, 0.375, 0.284], label: 'High risk hidden', zoom: 1.6},
+      {seg: 1, c0: 0.0, c1: 3.3, box: [0.03, 0.242, 0.375, 0.284], label: 'High risk hidden', zoom: 1.6},
     ],
   },
   'v07-watch': {
@@ -222,17 +223,17 @@ export const CFG: Record<string, Cfg> = {
       {at: wordAt(b, 'quick'), text: 'Quick Settings scanner'},
     ],
     segs: [
-      {clip: 'v07-watch', from: 0.5, to: 5.0, rate: 1.2},
-      {clip: 'v07-watch', from: 6.0, to: 9.0, rate: 1.3},
-      {clip: 'v07-watch', from: 9.0, hold: 3.1},
-      {clip: 'v07-watch', from: 12.4, to: 15.4, rate: 1.5},
+      {clip: 'v07-watch', from: 0.5, to: 5.0},
+      {clip: 'v07-watch', from: 6.0, to: 9.0, rate: 1.5},
+      {clip: 'v07-watch', from: 9.0, hold: 3.9},
+      {clip: 'v07-watch', from: 12.4, to: 15.4, rate: 2.0},
       {clip: 'v07-watch', from: 16.2, to: 18.0, rate: 1.5},
       {clip: 'v07-watch', from: 20.3, to: 22.8, rate: 1.5},
     ],
     callouts: [
       {seg: 0, c0: 1.0, c1: 4.6, box: [0.03, 0.145, 0.97, 0.385], label: 'Re-checked every 15 min', zoom: 1.25},
-      {seg: 2, c0: 0.0, c1: 3.1, box: [0.15, 0.3, 0.86, 0.57], label: 'Price · liquidity · new red flags', zoom: 1.3},
-      {seg: 3, c0: 12.5, c1: 15.4, box: [0.02, 0.055, 0.98, 0.14], label: 'A real push alert', zoom: 1.3, below: true},
+      {seg: 2, c0: 0.0, c1: 3.9, box: [0.15, 0.3, 0.86, 0.57], label: 'Price · liquidity · new red flags', zoom: 1.3},
+      {seg: 3, c0: 12.5, c1: 15.4, box: [0.02, 0.055, 0.98, 0.14], label: 'A real push alert', zoom: 1.3, below: true, sfx: 'scan'},
       {seg: 4, c0: 16.2, c1: 18.0, box: [0.04, 0.06, 0.96, 0.19], label: 'Home-screen widget', zoom: 1.3, below: true},
       {seg: 5, c0: 20.5, c1: 22.8, box: [0.04, 0.215, 0.48, 0.315], label: 'Quick Settings button', zoom: 1.4},
     ],
@@ -243,14 +244,14 @@ export const CFG: Record<string, Cfg> = {
     bullets: () => [],
     extra: (b) => <Rules beat={b} />,
     segs: [
-      {clip: 'v08-beginner', from: 20.0, to: 26.0, rate: 2.0},
-      {clip: 'v08-beginner', from: 11.0, hold: 8.0},
+      {clip: 'v08-beginner', from: 20.0, to: 26.0, rate: 1.6},
+      {clip: 'v08-beginner', from: 11.0, hold: 3.8},
     ],
     callouts: [
       {seg: 0, c0: 22.2, c1: 26.0, box: [0.03, 0.19, 0.97, 0.53], label: '2-minute guide', zoom: 1.2},
-      {seg: 1, c0: 2.5, c1: 4.2, box: [0.03, 0.225, 0.97, 0.275], label: 'Rule 1', zoom: 1.45},
-      {seg: 1, c0: 4.3, c1: 5.8, box: [0.03, 0.28, 0.97, 0.32], label: 'Rule 2', zoom: 1.45},
-      {seg: 1, c0: 5.9, c1: 7.9, box: [0.03, 0.325, 0.97, 0.375], label: 'Rule 3', zoom: 1.45},
+      {seg: 1, c0: 0.0, c1: 1.2, box: [0.03, 0.225, 0.97, 0.275], label: 'Rule 1', zoom: 1.45},
+      {seg: 1, c0: 1.2, c1: 2.4, box: [0.03, 0.28, 0.97, 0.32], label: 'Rule 2', zoom: 1.45},
+      {seg: 1, c0: 2.4, c1: 3.8, box: [0.03, 0.325, 0.97, 0.375], label: 'Rule 3', zoom: 1.45},
     ],
   },
   'v09-wallet': {
@@ -259,27 +260,33 @@ export const CFG: Record<string, Cfg> = {
     exit: true,
     bullets: (b) => [
       {at: wordAt(b, 'Connect'), text: 'Sign In With Solana: 1 free signature'},
-      {at: wordAt(b, 'sweeps'), text: 'Sweeps for risky tokens, approvals, spam'},
-      {at: wordAt(b, 'returns'), text: 'Empty accounts → your SOL back'},
+      {at: wordAt(b, 'flags'), text: 'Finds risky tokens, old approvals, empty accounts'},
+      {at: wordAt(b, 'returns'), text: 'One approval → your SOL back'},
+      {at: wordAt(b, 'Solscan'), text: 'Verified on Solscan'},
     ],
     extra: (b) => <Balance at={wordAt(b, 'real')} />,
     segs: [
-      {clip: 'b09a-connect', from: 3.0, to: 11.0, rate: 2.0},
-      {clip: 'b09b-reclaim', from: 1.0, to: 8.0, rate: 1.4},
-      {clip: 'b09b-reclaim', from: 19.5, to: 25.5, rate: 2.5},
-      {clip: 'b09c-done', from: 0.3, to: 11.0, rate: 2.6},
+      {clip: 'b09a-connect', from: 3.0, to: 11.0, rate: 1.6},
+      {clip: 'b09e-solscan', from: 3.5, to: 10.5, rate: 1.8},
+      {clip: 'b09e-solscan', from: 20.0, to: 24.0, rate: 2.5},
+      {clip: 'b09e-solscan', from: 33.5, to: 35.5, rate: 1.2},
+      {clip: 'b09f-solscan', from: 7.5, to: 9.0, rate: 1.5},
+      {clip: 'b09f-solscan', from: 9.0, hold: 1.6},
+      {clip: 'b09f-solscan', from: 9.0, to: 13.0, rate: 3.0},
     ],
     callouts: [
       {seg: 0, c0: 6.3, c1: 9.9, box: [0.02, 0.36, 0.98, 0.5], label: 'Free signature, no transaction', zoom: 1.3},
-      {seg: 1, c0: 2.0, c1: 4.4, box: [0.03, 0.455, 0.97, 0.58], label: 'SOL locked in empty accounts', zoom: 1.3},
-      {seg: 1, c0: 5.4, c1: 8.0, box: [0.11, 0.29, 0.9, 0.66], label: 'Tick what to close', zoom: 1.2},
-      {seg: 2, c0: 20.0, c1: 25.5, box: [0.02, 0.255, 0.24, 0.3], label: 'Approve in your wallet', zoom: 1.4},
-      {seg: 3, c0: 0.4, c1: 4.2, box: [0.11, 0.38, 0.89, 0.65], label: 'Done: SOL back', zoom: 1.3},
-      {seg: 3, c0: 8.3, c1: 11.0, box: [0.03, 0.25, 0.6, 0.315], label: '0.0400 → 0.0460 SOL', zoom: 1.5},
+      {seg: 1, c0: 3.6, c1: 5.3, box: [0.03, 0.45, 0.97, 0.56], label: 'SOL locked in empty accounts', zoom: 1.3},
+      {seg: 1, c0: 6.5, c1: 10.5, box: [0.11, 0.38, 0.9, 0.645], label: 'Tick what to close', zoom: 1.25},
+      {seg: 2, c0: 20.0, c1: 24.0, box: [0.02, 0.255, 0.24, 0.3], label: 'Approve in your wallet', zoom: 1.4},
+      {seg: 3, c0: 33.6, c1: 35.5, box: [0.11, 0.385, 0.89, 0.645], label: 'Done: 0.0030 SOL back', zoom: 1.3, sfx: 'success'},
+      {seg: 5, c0: 0.0, c1: 1.6, box: [0.03, 0.6, 0.97, 0.642], label: 'Confirmed on Solscan (devnet)', zoom: 1.4},
     ],
     masks: [
-      {seg: 0, c0: 5.4, c1: 10.6, box: [0, 0.045, 1, 0.115], text: 'Solana Mobile test wallet · devnet'},
-      {seg: 2, c0: 19.5, c1: 25.5, box: [0, 0.045, 1, 0.115], text: 'Solana Mobile test wallet · devnet'},
+      {seg: 0, c0: 5.8, c1: 10.4, box: [0, 0.045, 1, 0.115], text: 'Solana Mobile test wallet · devnet'},
+      {seg: 0, c0: 5.8, c1: 10.4, box: [0, 0.665, 1, 1], text: ''},
+      {seg: 2, c0: 19.8, c1: 24.0, box: [0, 0.045, 1, 0.115], text: 'Solana Mobile test wallet · devnet'},
+      {seg: 2, c0: 19.8, c1: 24.0, box: [0, 0.335, 1, 1], text: ''},
     ],
   },
 };
@@ -293,16 +300,30 @@ export const PhoneBeat: React.FC<{beat: Beat}> = ({beat}) => {
       <Headline kicker={cfg.kicker} text={cfg.title} exitAt={exitAt} />
       <Bullets items={cfg.bullets(beat)} y={cfg.bulletsY ?? 470} exitAt={exitAt} />
       {cfg.extra && <ExitFade at={exitAt}>{cfg.extra(beat)}</ExitFade>}
+      <SeekerChip />
       <Phone segs={cfg.segs} callouts={cfg.callouts} masks={cfg.masks} dur={beat.dur} enter={cfg.enter} exit={cfg.exit} />
       <Captions beat={beat} layout="left" />
       <Marks icon={staticFile('icon.png')} />
       <Sequence durationInFrames={20}><Audio src={staticFile('sfx/whoosh.wav')} volume={0.16} /></Sequence>
-      {cfg.callouts.map((c, i) => (
-        <Sequence key={i} from={sec(localOf(placed, c.seg, c.c0)) + 4} durationInFrames={10}>
-          <Audio src={staticFile('sfx/pop.wav')} volume={0.25} />
-        </Sequence>
-      ))}
+      {cfg.callouts.map((c, i) => {
+        const fx = c.sfx ?? (c.tone === 'red' ? 'alert' : 'pop');
+        return (
+          <Sequence key={i} from={sec(localOf(placed, c.seg, c.c0)) + 4} durationInFrames={40}>
+            <Audio src={staticFile(`sfx/${fx}.wav`)} volume={fx === 'pop' ? 0.25 : 0.32} />
+          </Sequence>
+        );
+      })}
     </>
+  );
+};
+
+/** Small chip under the phone: what it runs on. */
+const SeekerChip: React.FC = () => {
+  const f = useCurrentFrame();
+  return (
+    <div style={{position: 'absolute', left: 1370, top: 1012, transform: 'translateX(-50%)', padding: '7px 16px', borderRadius: 999, background: 'rgba(16,23,34,0.8)', border: `1px solid ${C.line}`, fontFamily: inter, fontWeight: 600, fontSize: 18, color: C.mid, whiteSpace: 'nowrap', opacity: interpolate(f, [6, 16], [0, 1], clamp)}}>
+      Native Android · built for <span style={{color: C.text}}>Solana Seeker</span>
+    </div>
   );
 };
 

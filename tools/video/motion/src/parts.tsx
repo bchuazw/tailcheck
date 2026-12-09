@@ -1,5 +1,5 @@
 import React from 'react';
-import {AbsoluteFill, Easing, interpolate, spring, useCurrentFrame, useVideoConfig} from 'remotion';
+import {AbsoluteFill, Audio, Easing, interpolate, Sequence, spring, staticFile, useCurrentFrame, useVideoConfig} from 'remotion';
 import {Beat, C, clamp, FPS, grotesk, inter, Word} from './theme';
 
 /** Moving glow + dot grid behind everything. */
@@ -76,9 +76,15 @@ export const Bullets: React.FC<{items: Bullet[]; x?: number; y?: number; width?:
     <div style={{position: 'absolute', left: x, top: y, width, display: 'flex', flexDirection: 'column', gap: 18, opacity: 1 - out}}>
       {items.map((b, i) => {
         const s = spring({frame: f - Math.round(b.at * FPS), fps, config: {damping: 18, stiffness: 160}});
-        if (s <= 0.001) return <div key={i} style={{height: 46}} />;
+        const tick = (
+          <Sequence from={Math.round(b.at * FPS)} durationInFrames={6} layout="none">
+            <Audio src={staticFile('sfx/tick.wav')} volume={0.18} />
+          </Sequence>
+        );
+        if (s <= 0.001) return <div key={i} style={{height: 46}}>{tick}</div>;
         return (
           <div key={i} style={{display: 'flex', alignItems: 'center', gap: 18, opacity: s, transform: `translateX(${(1 - s) * -40}px)`}}>
+            {tick}
             <Icon tone={b.tone ?? 'mint'} />
             <div style={{fontFamily: inter, fontWeight: 600, fontSize: 32, color: C.text, letterSpacing: -0.3}}>{b.text}</div>
           </div>

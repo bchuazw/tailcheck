@@ -5,7 +5,7 @@ import {C, clamp, FPS, inter, sec} from './theme';
 /** A piece of screen recording: play `from`→`to` at `rate`, or hold the frame at `from` for `hold` seconds. */
 export type Seg = {clip: string; from: number; to?: number; rate?: number; hold?: number};
 /** A spotlight on part of the screen. `c0`/`c1` are clip seconds inside segment `seg` (or seconds into a hold). */
-export type Callout = {seg: number; c0: number; c1: number; box: [number, number, number, number]; label: string; tone?: 'mint' | 'red'; zoom?: number; below?: boolean};
+export type Callout = {seg: number; c0: number; c1: number; box: [number, number, number, number]; label: string; tone?: 'mint' | 'red'; zoom?: number; below?: boolean; sfx?: 'alert' | 'scan' | 'success' | 'click' | 'pop'};
 
 /** Covers part of the screen with a plain label (used to title the devnet test wallet honestly). */
 export type Mask = {seg: number; c0: number; c1: number; box: [number, number, number, number]; text: string};
@@ -113,7 +113,7 @@ export const Phone: React.FC<{segs: Seg[]; callouts: Callout[]; masks?: Mask[]; 
             const a = sec(localOf(placed, m.seg, m.c0)), b = sec(localOf(placed, m.seg, m.c1));
             if (f < a || f > b) return null;
             return (
-              <div key={'m' + i} style={{position: 'absolute', left: m.box[0] * SW, top: m.box[1] * SH, width: (m.box[2] - m.box[0]) * SW, height: (m.box[3] - m.box[1]) * SH, background: '#151515', display: 'flex', alignItems: 'center', paddingLeft: 14, fontFamily: inter, fontWeight: 600, fontSize: 15, color: '#e8e8e8'}}>
+              <div key={'m' + i} style={{position: 'absolute', left: m.box[0] * SW, top: m.box[1] * SH, width: (m.box[2] - m.box[0]) * SW, height: (m.box[3] - m.box[1]) * SH, background: '#111111', display: 'flex', alignItems: 'center', paddingLeft: 14, fontFamily: inter, fontWeight: 600, fontSize: 15, color: '#e8e8e8'}}>
                 {m.text}
               </div>
             );

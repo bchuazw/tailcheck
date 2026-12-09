@@ -46,19 +46,19 @@
    "id": "v08-beginner",
    "title": "Built for beginners",
    "caption": "A 2-minute safety guide, 3 simple rules,\nand a plain-English answer to 'what does this mean?'",
-   "narration": "New to crypto? A two minute guide and three simple rules cover the traps that catch most beginners: copycats, coins you can't sell, and never sharing your recovery phrase."
+   "narration": "New to crypto? A two-minute guide and three simple rules cover the traps that catch most beginners."
   },
   {
    "id": "v09-wallet",
    "title": "Sign in, then clean up",
    "caption": "Sign In With Solana: one free signature.\nEmpty token accounts return their deposits in one approval.",
-   "narration": "Connect with Sign In With Solana, one free signature. Tailcheck sweeps your wallet for risky tokens, forgotten approvals and spam, and one approval returns the SOL held in empty token accounts. This is a real devnet transaction."
+   "narration": "Connect with Sign In With Solana: one free signature. Tailcheck flags risky tokens, old approvals and empty accounts, and one approval returns your SOL. Here it is on Solscan: a real devnet transaction."
   },
   {
    "id": "v10-built",
    "title": "How it's built",
-   "caption": "Kotlin + Jetpack Compose · Seeker Connect (MWA)\nCloudflare proxy: no API key in the APK\nCoinGecko on-chain API · 97 backend tests\nEvery screen walked through as a newcomer",
-   "narration": "Under the hood, it is a native Kotlin app on Seeker Connect and Mobile Wallet Adapter, with a small proxy so the CoinGecko key never ships in the app. Ninety-seven tests keep the verdicts honest, and every screen was walked through as someone brand new to crypto, then fixed."
+   "caption": "Kotlin + Jetpack Compose · Seeker Connect (MWA)\nCloudflare proxy: no API key in the APK\nCoinGecko on-chain API · 97 backend tests",
+   "narration": "Under the hood: a native Kotlin app on Seeker Connect, a small proxy that keeps the CoinGecko key off the phone, and ninety-seven tests that keep every verdict honest."
   },
   {
    "id": "v11-close",

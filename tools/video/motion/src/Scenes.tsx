@@ -1,7 +1,7 @@
 import React from 'react';
 import {AbsoluteFill, Audio, Img, interpolate, random, Sequence, spring, staticFile, useCurrentFrame, useVideoConfig} from 'remotion';
 import {Captions} from './parts';
-import {Beat, C, clamp, ease, FPS, grotesk, inter, sec, wordAt} from './theme';
+import {Beat, C, clamp, DATA, ease, FPS, grotesk, inter, sec, wordAt} from './theme';
 
 const TICKERS = ['ZAPP', 'MOONX', 'FROGG', 'KITTY', 'GLRP', 'WAGMI2', 'PUMPR', 'NEKO', 'BLOB', 'DEGEN9', 'TURBO7', 'SNEK', 'RIZZ', 'HYPE', 'MEOWZ', 'YOLO', 'BRRR', 'COPE', 'GIGA', 'BAGZ', 'LAMBO', 'SHIBX', 'PEPO', 'DOGO', 'WOOF', 'BONKK', 'NGMI', 'CHAD', 'GEMZ', 'APEZ', 'RUGME', 'SOLZ', 'MOOO', 'BEANS', 'POOF', 'FOMO', 'TOAD', 'ZOOM', 'QUAK', 'BOOP'];
 const HUES = [150, 200, 30, 280, 330, 50, 180, 0, 260, 100];
@@ -13,7 +13,7 @@ export const Hook: React.FC<{beat: Beat}> = ({beat}) => {
   const tMost = sec(wordAt(beat, 'Most'));
   const tSome = sec(wordAt(beat, 'some'));
   const tStamp = sec(wordAt(beat, 'famous'));
-  const tLogo = sec(wordAt(beat, 'Tailcheck'));
+  const tLogo = sec(DATA.drop - beat.start); // the logo lands on the music drop
   const tTag = sec(wordAt(beat, 'safety'));
 
   const phaseA = interpolate(f, [tMost - 6, tMost + 4], [1, 0], clamp);
@@ -136,7 +136,7 @@ export const Tech: React.FC<{beat: Beat}> = ({beat}) => {
   const f = useCurrentFrame();
   const {fps} = useVideoConfig();
   const at = (w: string, n = 0) => sec(wordAt(beat, w, n));
-  const tApp = at('native'), tMwa = at('Mobile'), tProxy = at('proxy'), tCg = at('CoinGecko'), tKey = at('key'), t97 = at('Ninety-seven'), tEvery = at('every');
+  const tApp = at('native'), tMwa = at('Seeker'), tProxy = at('proxy'), tCg = at('CoinGecko'), tKey = at('key'), t97 = at('ninety'), tEvery = at('ninety') + 24;
   const exitAt = sec(beat.dur) - 12;
   const out = interpolate(f, [exitAt, exitAt + 10], [1, 0], clamp);
 
@@ -176,7 +176,7 @@ export const Tech: React.FC<{beat: Beat}> = ({beat}) => {
       <Link x1={620} x2={710} y={345} t={tProxy} />
       <Node x={710} y={250} w={500} t={tProxy} title="Small proxy" lines={['Verdict engine · cache · rate limit', 'Cloudflare Worker']} />
       <Link x1={1210} x2={1300} y={345} t={tCg} />
-      <Node x={1300} y={250} w={500} t={tCg} title="CoinGecko API" lines={['On-chain token data', 'pools · holders · security']} />
+      <Node x={1300} y={250} w={500} t={tCg} title="CoinGecko API" lines={['tokens/{addr}/info · holders_chart', 'pools/{addr}/ohlcv · trending · new', '/search + /coins/{id}: copycats']} />
       <Node x={120} y={500} t={tMwa} w={500} title="Solana" lines={['Sign In With Solana', 'sign & send in your wallet']} accent="#9B8CFF" />
       <Node x={710} y={500} t={tProxy + 10} w={500} title="Jupiter" lines={['Live sell quote for the exit check']} accent="#F5B544" />
       {/* the key lives on the server */}
@@ -199,11 +199,13 @@ export const Tech: React.FC<{beat: Beat}> = ({beat}) => {
         </div>
       )}
       {evS > 0.01 && (
-        <div style={{position: 'absolute', left: 120, top: 790, width: 1680, padding: '26px 32px', borderRadius: 26, background: 'linear-gradient(90deg, rgba(61,220,151,0.16), rgba(61,220,151,0.04))', border: `1.5px solid rgba(61,220,151,0.35)`, opacity: evS, transform: `translateY(${(1 - evS) * 30}px)`, display: 'flex', alignItems: 'center', gap: 22}}>
-          <div style={{width: 56, height: 56, borderRadius: 28, background: C.mint, display: 'flex', alignItems: 'center', justifyContent: 'center'}}>
-            <svg width="30" height="30" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" stroke={C.ink} strokeWidth="3.2" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg>
-          </div>
-          <div style={{fontFamily: grotesk, fontWeight: 700, fontSize: 40, color: C.text}}>Every screen walked through as a <span style={{color: C.mint}}>crypto newcomer</span>, then fixed.</div>
+        <div style={{position: 'absolute', left: 120, top: 790, width: 1680, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 26, opacity: evS, transform: `translateY(${(1 - evS) * 30}px)`}}>
+          {['Your phone', 'Tailcheck proxy', 'CoinGecko + Jupiter', 'Verdict in seconds'].map((t, i) => (
+            <React.Fragment key={i}>
+              {i > 0 && <svg width="46" height="24"><path d="M2 12h36M28 3l10 9-10 9" stroke={C.mint} strokeWidth="3.5" fill="none" strokeLinecap="round" /></svg>}
+              <div style={{padding: '16px 26px', borderRadius: 18, background: i === 3 ? C.mint : C.panel2, color: i === 3 ? C.ink : C.text, border: `1px solid ${C.line}`, fontFamily: grotesk, fontWeight: 700, fontSize: 32}}>{t}</div>
+            </React.Fragment>
+          ))}
         </div>
       )}
       <Captions beat={beat} layout="center" />
