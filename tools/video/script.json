@@ -10,7 +10,7 @@
    "id": "v02-verdict",
    "title": "A verdict in plain English",
    "caption": "CoinGecko on-chain data, every reason explained.\nTap ? for any word you don't know.",
-   "narration": "Share any link to Tailcheck, and in seconds you get a plain English verdict from CoinGecko's on-chain data. Almost no liquidity, minutes old, a fresh launchpad token. Every reason shows its points, and a question mark explains any word you don't know."
+   "narration": "Share any link to Tailcheck, and in seconds you get a plain English verdict from CoinGecko's on-chain data. This one is only minutes old, with little money behind it. Every reason shows its points, and a question mark explains any word you don't know."
   },
   {
    "id": "v03-copycat",
@@ -34,7 +34,7 @@
    "id": "v06-radar",
    "title": "Radar",
    "caption": "Trending and just-launched tokens,\nalready risk-checked.",
-   "narration": "Radar shows what is moving on Solana right now, already risk-checked, with the high-risk ones hidden. Most new launches are."
+   "narration": "Radar shows what's moving on Solana right now, already risk-checked, with high-risk tokens hidden by default."
   },
   {
    "id": "v07-watch",

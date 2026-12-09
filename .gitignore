@@ -29,3 +29,6 @@ tools/video/out/
 .env*
 !.env.example
 __pycache__/
+tools/video/motion/node_modules/
+tools/video/motion/public/
+tools/video/motion/out/
