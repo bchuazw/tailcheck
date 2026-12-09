@@ -19,7 +19,9 @@ src/market.ts         CoinGecko JSON -> typed market/info/holders/chart data
 src/coingecko.ts      CoinGecko Pro client + per-endpoint cache TTLs
 src/cache.ts          2-level cache (in-isolate Map + Workers Cache API) with request coalescing
 src/rpc.ts            Solana JSON-RPC with endpoint fallback, timeouts, retries
-src/routes/*.ts       token, watch, radar, wallet, reclaim, send/tx, siws
+src/token2022.ts      mint account parsing: SPL Token vs Token-2022, trap extensions
+src/impostor.ts       same-ticker check against CoinGecko-listed Solana coins (cached 1 h)
+src/routes/*.ts       token, exit, search, watch, radar, wallet, reclaim, send/tx, siws
 test/*.test.ts        verdict engine + route tests (fetch mocked; fixtures are real CoinGecko responses)
 scripts/devnet-demo-wallet.ts   seeds a devnet wallet with empty + dust token accounts
 scripts/devnet-e2e.ts           wallet -> build -> sign -> send -> status, against the live API
@@ -30,7 +32,7 @@ scripts/local-call.ts           call the Worker handler in Node with .dev.vars (
 
 ```bash
 npm install
-npm test                 # node:test + tsx (62 tests)
+npm test                 # node:test + tsx (97 tests)
 npm run typecheck
 npx wrangler deploy
 ```
@@ -91,6 +93,11 @@ npx tsx scripts/devnet-e2e.ts                      # wallet -> build -> sign -> 
 | `/v1/watch` response | 45 s |
 | trending / new pools, `/v1/radar` response | 120 s / 180 s |
 | `/v1/wallet` response | 20 s (`?fresh=1` bypasses, e.g. after a clean-up) |
+| `/v1/exit` response, Jupiter quotes | 30 s |
+| mint account read (Token-2022 extensions) | 5 min |
+| CoinGecko `/search`, `/coins/{id}` (impostor check, search) | 1 h |
+| `/v1/search` response | 5 min |
 
-An uncached token check costs 5-6 CoinGecko calls; a 30-mint watch costs 2; a radar refresh costs
+An uncached token check costs 5-6 CoinGecko calls (plus, for unlisted tokens, up to 5 more for the
+impostor check the first time a ticker is seen in an hour); a 30-mint watch costs 2; a radar refresh costs
 2 + up to 20 (info per token, cached 120 s). Concurrent identical misses share one upstream call.

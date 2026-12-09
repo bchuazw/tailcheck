@@ -43,12 +43,49 @@ function tokenAccount(owner: string, mint: string, amount: string, decimals: num
   };
 }
 
+function mintAccount(program: string, info: Record<string, unknown> = {}) {
+  return {
+    lamports: 1461600,
+    owner: program,
+    executable: false,
+    data: {
+      program: program === TOKEN ? 'spl-token' : 'spl-token-2022',
+      parsed: { type: 'mint', info: { decimals: 6, isInitialized: true, mintAuthority: null, freezeAuthority: null, supply: '1000000000000', ...info } },
+    },
+  };
+}
+
+const addr = (n: number) => getAddressDecoder().decode(new Uint8Array(32).fill(n));
+// Extra tokens CoinGecko "knows" (clones of the BONK market data with another mint / symbol, unlisted).
+const FAKE_BONK = addr(101); // copies the $BONK ticker
+const FAKE_BONK2 = addr(102);
+const NOMATCH = addr(103); // ticker no listed coin uses
+const TRAP_MINT = addr(104); // Token-2022 with a permanent delegate + 10% fee
+const NOROUTE = addr(105); // Jupiter finds no route
+const THIN = addr(106); // Jupiter: 18% price impact for $100
+const SPAM_MINT = addr(107);
+const EXTRA_TOKENS: Record<string, string> = { [FAKE_BONK]: 'Bonk', [FAKE_BONK2]: 'BONK', [NOMATCH]: 'ZZQX', [TRAP_MINT]: 'TRAPX', [NOROUTE]: 'NORT', [THIN]: 'THIN' };
+const WSOL_MINT = 'So11111111111111111111111111111111111111112';
+
+/** bonk_token fixture re-labelled as another (unlisted) mint. */
+function cloneToken(mint: string, symbol: string) {
+  const t = fx('bonk_token');
+  t.data.id = `solana_${mint}`;
+  t.data.attributes.address = mint;
+  t.data.attributes.symbol = symbol;
+  t.data.attributes.coingecko_coin_id = null;
+  return t;
+}
+
 // Accounts "on chain" for the mocked RPC.
 let CHAIN: Record<string, unknown> = {};
 let cgCalls: string[] = [];
+let jupCalls: string[] = [];
 let cgFail = false;
 /** Fail (HTTP 500) only CoinGecko calls whose URL contains this string. */
 let cgFailMatch: string | null = null;
+/** Strip BONK's CoinGecko coin id (the real mint must still never be called an impostor). */
+let bonkUnlisted = false;
 
 function resetChain() {
   CHAIN = {
@@ -57,6 +94,19 @@ function resetChain() {
     [BIG]: tokenAccount(OWNER, BONK, '100000000000000', 5), // 1e9 BONK ~ $1,900
     [T22_EMPTY]: tokenAccount(OWNER, DUST_MINT, '0', 6, TOKEN22),
     [FOREIGN]: tokenAccount(STRANGER, BONK, '0', 5),
+    [BONK]: mintAccount(TOKEN, { decimals: 5 }),
+    [TRAP_MINT]: mintAccount(TOKEN22, {
+      extensions: [
+        { extension: 'permanentDelegate', state: { delegate: STRANGER } },
+        {
+          extension: 'transferFeeConfig',
+          state: {
+            olderTransferFee: { epoch: 1, maximumFee: '18446744073709551615', transferFeeBasisPoints: 1000 },
+            newerTransferFee: { epoch: 1, maximumFee: '18446744073709551615', transferFeeBasisPoints: 1000 },
+          },
+        },
+      ],
+    }),
   };
 }
 
@@ -97,14 +147,28 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     if (cgFail || (cgFailMatch && url.includes(cgFailMatch))) return okJson({ status: { error_message: `internal detail ${SECRET}` } }, 500);
     const u = new URL(url);
     const p = u.pathname.replace('/api/v3', '');
-    if (p === `/onchain/networks/solana/tokens/${BONK}`) return okJson(fx('bonk_token'));
-    if (p === `/onchain/networks/solana/tokens/${BONK}/info`) return okJson(fx('bonk_info'));
+    if (p === `/onchain/networks/solana/tokens/${BONK}`) {
+      const t = fx('bonk_token');
+      if (bonkUnlisted) t.data.attributes.coingecko_coin_id = null;
+      return okJson(t);
+    }
+    if (p === `/onchain/networks/solana/tokens/${BONK}/info`) {
+      const t = fx('bonk_info');
+      if (bonkUnlisted) t.data.attributes.coingecko_coin_id = null;
+      return okJson(t);
+    }
+    for (const [m, sym] of Object.entries(EXTRA_TOKENS)) if (p === `/onchain/networks/solana/tokens/${m}`) return okJson(cloneToken(m, sym));
+    if (p === '/search') return okJson((u.searchParams.get('query') ?? '').toLowerCase() === 'bonk' ? fx('search_bonk') : { coins: [] });
+    if (p === '/coins/bonk') return okJson(fx('coin_bonk'));
+    if (p === '/onchain/search/pools') return okJson((u.searchParams.get('query') ?? '').toLowerCase() === 'bonk' ? fx('search_pools_bonk') : { data: [], included: [] });
+    if (p.startsWith('/coins/')) return okJson({ id: p.slice(7), symbol: 'bonk', name: 'Bonk elsewhere', platforms: { base: '0x1234' }, market_data: { market_cap: { usd: 1000 } } });
     if (p === `/onchain/networks/solana/tokens/${BONK}/holders_chart`) return okJson(fx('bonk_hc'));
     if (p.includes('/ohlcv/')) return okJson(fx('ohlcv'));
     if (p.startsWith('/onchain/simple/networks/solana/token_price/')) {
       const s = fx('simple');
       s.data.attributes.token_prices[DUST_MINT] = '0.000004';
       s.data.attributes.total_reserve_in_usd[DUST_MINT] = '1500';
+      s.data.attributes.token_prices[WSOL_MINT] = '60.5';
       return okJson(s);
     }
     if (p.startsWith('/onchain/networks/solana/tokens/multi/')) {
@@ -114,6 +178,22 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     if (p === '/onchain/networks/solana/new_pools' || p === '/onchain/networks/solana/trending_pools') return okJson(fx('new'));
     if (p.endsWith('/info') && !p.includes(STRANGER)) return okJson({ data: { attributes: { mint_authority: 'no', freeze_authority: 'no', holders: { count: 50 } } } });
     return okJson({ errors: [{ status: '404' }] }, 404);
+  }
+  if (url.startsWith('https://lite-api.jup.ag/swap/v1/quote')) {
+    jupCalls.push(url);
+    const u = new URL(url);
+    const inMint = u.searchParams.get('inputMint');
+    if (inMint === NOROUTE) return okJson({ error: 'Could not find any route', errorCode: 'COULD_NOT_FIND_ANY_ROUTE' }, 400);
+    return okJson({
+      inputMint: inMint,
+      inAmount: u.searchParams.get('amount'),
+      outAmount: '31240482',
+      priceImpactPct: inMint === THIN ? '0.183' : '0.0034',
+      routePlan: [{ swapInfo: { label: 'Whirlpool' } }, { swapInfo: { label: 'Meteora DLMM' } }, { swapInfo: { label: 'Whirlpool' } }],
+    });
+  }
+  if (url.startsWith('https://lite-api.jup.ag/tokens/v2/search')) {
+    return okJson([{ id: SPAM_MINT, name: 'Visit claim-bonk.xyz', symbol: 'CLAIM' }]);
   }
   if (url.includes('solana')) {
     const body = JSON.parse(String(init?.body));
@@ -142,6 +222,8 @@ beforeEach(() => {
   cgCalls = [];
   cgFail = false;
   cgFailMatch = null;
+  bonkUnlisted = false;
+  jupCalls = [];
   resetChain();
 });
 
@@ -493,5 +575,230 @@ describe('POST /v1/siws/verify', () => {
     expect((await call('POST', '/v1/siws/verify', { address: 'nope', signedMessage: 'aGk=', signature: 'aGk=' })).body).toMatchObject({ error: 'invalid_address' });
     expect((await call('POST', '/v1/siws/verify', { address: addr })).body).toMatchObject({ error: 'invalid_body' });
     expect((await call('GET', '/v1/siws/verify')).status).toBe(405);
+  });
+});
+
+describe('token check: Token-2022 traps, impostors, exit', () => {
+  const codesOf = (b: any): string[] => b.verdict.reasons.map((r: any) => r.code);
+  it('BONK: no new flags, exit quote attached, no impostor lookup for a listed coin', async () => {
+    const r = await call('GET', `/v1/token/${BONK}`);
+    expect(r.status).toBe(200);
+    const codes = codesOf(r.body);
+    for (const c of ['IMPOSTOR', 'NO_EXIT_ROUTE', 'EXIT_PRICE_IMPACT', 'PERMANENT_DELEGATE', 'TRANSFER_FEE']) expect(codes).not.toContain(c);
+    expect(r.body.verdict.level).toBe('low');
+    expect(r.body.tokenProgram).toBe('token');
+    expect(r.body.token2022).toBeNull();
+    expect(r.body.impostorOf).toBeNull();
+    expect(r.body.exit).toMatchObject({ mint: BONK, routeFound: true, priceImpactPct: 0.34, routeLabel: 'Whirlpool', routeLabels: ['Whirlpool', 'Meteora DLMM'], slippageBps: 300 });
+    expect(Math.round(r.body.exit.inUsd)).toBe(100);
+    expect(cgCalls.some((u) => u.includes('/search'))).toBe(false);
+  });
+  it('flags a same-ticker copy and points at the real coin (searches cached)', async () => {
+    const r = await call('GET', `/v1/token/${FAKE_BONK}`);
+    expect(r.status).toBe(200);
+    expect(r.body.impostorOf).toMatchObject({ mint: BONK, name: 'Bonk', symbol: 'BONK', coingeckoId: 'bonk' });
+    expect(typeof r.body.impostorOf.marketCapUsd).toBe('number');
+    expect(typeof r.body.impostorOf.liquidityUsd).toBe('number');
+    const imp = r.body.verdict.reasons.find((x: any) => x.code === 'IMPOSTOR');
+    expect(imp).toMatchObject({ severity: 'bad', points: 35, title: 'Not the real $BONK', detail: 'CoinGecko lists a different $BONK on Solana (Bonk). This one is a separate token that copies its ticker.' });
+    expect(r.body.verdict.level).not.toBe('low');
+    const searches = cgCalls.filter((u) => u.includes('/search')).length;
+    expect(searches).toBe(1);
+    const r2 = await call('GET', `/v1/token/${FAKE_BONK2}`);
+    expect(r2.body.impostorOf.mint).toBe(BONK);
+    expect(cgCalls.filter((u) => u.includes('/search')).length).toBe(1);
+    expect(cgCalls.filter((u) => u.includes("/coins/")).length).toBe(3); // top 3 exact-symbol matches, looked up once
+  });
+  it('does not flag the real mint even when GeckoTerminal has no coin id for it', async () => {
+    bonkUnlisted = true;
+    const r = await call('GET', `/v1/token/${BONK}`);
+    expect(r.body.coingeckoCoinId).toBeNull();
+    expect(r.body.impostorOf).toBeNull();
+    expect(codesOf(r.body)).not.toContain('IMPOSTOR');
+    expect(cgCalls.some((u) => u.includes('/search'))).toBe(true);
+  });
+  it('does not flag a ticker no listed coin uses', async () => {
+    const r = await call('GET', `/v1/token/${NOMATCH}`);
+    expect(r.body.impostorOf).toBeNull();
+    expect(codesOf(r.body)).not.toContain('IMPOSTOR');
+  });
+  it('Token-2022 permanent delegate + 10% fee: high risk, extensions exposed', async () => {
+    const r = await call('GET', `/v1/token/${TRAP_MINT}`);
+    expect(r.body.tokenProgram).toBe('token2022');
+    expect(r.body.token2022).toMatchObject({ extensions: ['permanentDelegate', 'transferFeeConfig'], permanentDelegate: STRANGER, transferFeeBps: 1000, transferFeeMax: null });
+    expect(r.body.verdict.level).toBe('high');
+    expect(r.body.verdict.reasons).toEqual(
+      expect.arrayContaining([
+        { code: 'PERMANENT_DELEGATE', severity: 'bad', title: 'Creator can take your tokens', detail: /permanent delegate/, points: 60 },
+        { code: 'TRANSFER_FEE', severity: 'bad', title: 'Every transfer costs 10%', detail: /10% fee/, points: 30 },
+      ]),
+    );
+  });
+  it('no Jupiter route is a red flag; a big $100 price impact is a warning', async () => {
+    const a = await call('GET', `/v1/token/${NOROUTE}`);
+    expect(a.body.exit).toMatchObject({ routeFound: false, outSol: null });
+    expect(a.body.verdict.reasons.find((x: any) => x.code === 'NO_EXIT_ROUTE')).toMatchObject({ severity: 'bad', points: 40, title: 'No way to sell right now' });
+    const b = await call('GET', `/v1/token/${THIN}`);
+    expect(b.body.verdict.reasons.find((x: any) => x.code === 'EXIT_PRICE_IMPACT')).toMatchObject({ severity: 'warn', points: 10, title: 'Selling $100 moves the price 18%' });
+  });
+});
+
+describe('GET /v1/exit/{mint}', () => {
+  it('quotes selling an exact amount for SOL', async () => {
+    const r = await call('GET', `/v1/exit/${BONK}?amount=1000000`);
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ mint: BONK, inAmount: 1000000, inAmountRaw: '100000000000', outSol: 0.031240482, routeFound: true, routeLabel: 'Whirlpool', priceImpactPct: 0.34 });
+    expect(jupCalls[0]).toMatch(/inputMint=DezX.*outputMint=So11111111111111111111111111111111111111112&amount=100000000000&slippageBps=300/);
+    expect(r.body.outUsd).toBe(1.89005); // 0.031240482 SOL x $60.5
+    expect(typeof r.body.inUsd).toBe('number');
+    expect(typeof r.body.effectiveLossPct).toBe('number');
+    expect(r.body.attribution.text).toBe('Powered by CoinGecko API');
+  });
+  it('sizes from usd (default $100) and caches for 30 s', async () => {
+    const r = await call('GET', `/v1/exit/${BONK}`);
+    expect(Math.round(r.body.inUsd)).toBe(100);
+    const n = jupCalls.length;
+    await call('GET', `/v1/exit/${BONK}`);
+    expect(jupCalls.length).toBe(n);
+    const s = await call('GET', `/v1/exit/${BONK}?usd=250`);
+    expect(Math.round(s.body.inUsd)).toBe(250);
+  });
+  it('routeFound false when Jupiter has no route', async () => {
+    const r = await call('GET', `/v1/exit/${NOROUTE}?amount=5`);
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ routeFound: false, outSol: null, outUsd: null, routeLabel: null, routeLabels: [] });
+  });
+  it('validates the input', async () => {
+    expect((await call('GET', '/v1/exit/nope')).body).toMatchObject({ error: 'invalid_mint' });
+    expect((await call('GET', `/v1/exit/${BONK}?amount=-3`)).body).toMatchObject({ error: 'invalid_amount' });
+    expect((await call('GET', `/v1/exit/${BONK}?amount=0.000001`)).body).toMatchObject({ error: 'invalid_amount' }); // BONK has 5 decimals
+    expect((await call('GET', `/v1/exit/${BONK}?usd=abc`)).body).toMatchObject({ error: 'invalid_amount' });
+    expect((await call('POST', `/v1/exit/${BONK}`, {})).status).toBe(405);
+  });
+});
+
+// Extra accounts for the threat sweep and revoke tests.
+const DELEGATED = addr(111);
+const DELEGATED_T22 = addr(112);
+const DELEGATED_EMPTY = addr(113);
+const FROZEN_ACC = addr(114);
+const TRAP_ACC = addr(115);
+const SPAM_ACC = addr(116);
+const FOREIGN_DELEGATED = addr(117);
+function addThreatAccounts() {
+  const dlg = (ui: number, dec: number) => ({ delegate: STRANGER, delegatedAmount: { amount: String(ui * 10 ** dec), decimals: dec, uiAmount: ui, uiAmountString: String(ui) } });
+  CHAIN[DELEGATED] = tokenAccount(OWNER, BONK, '500000000', 5, TOKEN, dlg(1000, 5));
+  CHAIN[DELEGATED_T22] = tokenAccount(OWNER, TRAP_MINT, '0', 6, TOKEN22, dlg(7, 6));
+  CHAIN[DELEGATED_EMPTY] = tokenAccount(OWNER, BONK, '0', 5, TOKEN, dlg(3, 5));
+  CHAIN[FROZEN_ACC] = tokenAccount(OWNER, DUST_MINT, '1000', 6, TOKEN, { state: 'frozen' });
+  CHAIN[TRAP_ACC] = tokenAccount(OWNER, TRAP_MINT, '1000000', 6, TOKEN22);
+  CHAIN[SPAM_ACC] = tokenAccount(OWNER, SPAM_MINT, '1000000', 6);
+  CHAIN[FOREIGN_DELEGATED] = tokenAccount(STRANGER, BONK, '10', 5, TOKEN, dlg(1, 5));
+}
+
+describe('wallet threat sweep', () => {
+  it('lists delegates, permanent-delegate traps, frozen balances and spam airdrops', async () => {
+    addThreatAccounts();
+    const r = await call('GET', `/v1/wallet/${OWNER}`);
+    expect(r.status).toBe(200);
+    const t = r.body.threats;
+    const of = (kind: string) => t.filter((x: any) => x.kind === kind).map((x: any) => x.account).sort();
+    expect(of('delegate')).toEqual([DELEGATED, DELEGATED_T22, DELEGATED_EMPTY].sort());
+    expect(of('trap')).toEqual([TRAP_ACC]);
+    expect(of('frozen')).toEqual([FROZEN_ACC]);
+    expect(of('spam')).toEqual([SPAM_ACC]);
+    expect(t.find((x: any) => x.account === DELEGATED)).toMatchObject({ mint: BONK, symbol: 'Bonk', delegate: STRANGER, delegatedAmount: 1000, detail: 'Someone can still spend up to 1k of your $Bonk. Revoke the approval unless you still use the app that asked for it.' });
+    const trapRow = r.body.tokens.find((x: any) => x.account === TRAP_ACC);
+    expect(trapRow).toMatchObject({ traps: ['PERMANENT_DELEGATE', 'TRANSFER_FEE'], level: 'high' });
+    expect(r.body.tokens.find((x: any) => x.account === BIG).traps).toEqual([]);
+    const spamRow = r.body.tokens.find((x: any) => x.account === SPAM_ACC);
+    expect(spamRow).toMatchObject({ symbol: 'CLAIM', name: 'Visit claim-bonk.xyz' });
+    // spam is unpriced: it is offered for burn-and-close like any dust
+    expect(r.body.dustAccounts.map((a: any) => a.account)).toContain(SPAM_ACC);
+  });
+  it('a clean wallet has no threats', async () => {
+    const r = await call('GET', `/v1/wallet/${OWNER}`);
+    expect(r.body.threats).toEqual([]);
+  });
+});
+
+describe('POST /v1/reclaim/build revoke', () => {
+  it('builds SPL Revoke (Token and Token-2022) without closing anything', async () => {
+    addThreatAccounts();
+    const r = await call('POST', '/v1/reclaim/build', { owner: OWNER, revoke: [DELEGATED, DELEGATED_T22] });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ count: 2, revoked: 2, closed: 0, burned: 0, reclaimSol: 0, skipped: [] });
+    const { msg } = decodeTx(r.body.transactions[0]);
+    const ixs = msg.instructions.filter((ix) => msg.staticAccounts[ix.programAddressIndex] !== 'ComputeBudget111111111111111111111111111111');
+    expect(ixs.map((ix) => ix.data![0])).toEqual([5, 5]); // Revoke
+    expect(ixs.map((ix) => msg.staticAccounts[ix.programAddressIndex])).toEqual([TOKEN, TOKEN22]);
+    for (const ix of ixs) {
+      expect(ix.accountIndices!.length).toBe(2); // source, owner (signer)
+      expect(msg.staticAccounts[ix.accountIndices![1]]).toBe(OWNER);
+    }
+  });
+  it('skips accounts without a delegate, not owned, or already being closed', async () => {
+    addThreatAccounts();
+    const r = await call('POST', '/v1/reclaim/build', { owner: OWNER, close: [DELEGATED_EMPTY], revoke: [DELEGATED_EMPTY, EMPTY, FOREIGN_DELEGATED, DELEGATED] });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ closed: 1, revoked: 1, count: 2 });
+    expect(r.body.skipped).toEqual(
+      expect.arrayContaining([
+        { account: DELEGATED_EMPTY, reason: /closed in this request/ },
+        { account: EMPTY, reason: 'no delegate to revoke' },
+        { account: FOREIGN_DELEGATED, reason: 'not owned by this wallet' },
+      ]),
+    );
+    const only = await call('POST', '/v1/reclaim/build', { owner: OWNER, revoke: [EMPTY] });
+    expect(only.status).toBe(400);
+    expect(only.body).toMatchObject({ error: 'invalid_accounts', invalid: [{ account: EMPTY, reason: 'no delegate to revoke' }] });
+    expect((await call('POST', '/v1/reclaim/build', { owner: OWNER, revoke: [DELEGATED, DELEGATED] })).body).toMatchObject({ error: 'duplicate_accounts' });
+    expect((await call('POST', '/v1/reclaim/build', { owner: OWNER, revoke: ['bad'] })).body).toMatchObject({ error: 'invalid_account' });
+  });
+});
+
+describe('GET /v1/search', () => {
+  it('finds tokens by ticker: listed coins first, then on-chain matches, copycats marked', async () => {
+    const r = await call('GET', '/v1/search?q=bonk');
+    expect(r.status).toBe(200);
+    const res = r.body.results;
+    expect(res.length).toBeGreaterThan(3);
+    expect(res.length).toBeLessThan(9);
+    expect(res[0]).toMatchObject({ mint: BONK, symbol: 'BONK', name: 'Bonk', listed: true, marketCapRank: 159, copycat: false });
+    expect(typeof res[0].liquidityUsd).toBe('number');
+    expect(typeof res[0].priceUsd).toBe('number');
+    // listed before unlisted; unlisted sorted by liquidity
+    const firstUnlisted = res.findIndex((x: any) => !x.listed);
+    expect(res.slice(firstUnlisted).every((x: any) => !x.listed)).toBe(true);
+    // the unlisted "Bonk" with another mint copies the ticker
+    const copy = res.find((x: any) => x.symbol === 'Bonk' && x.mint !== BONK);
+    expect(copy).toMatchObject({ listed: false, copycat: true });
+    expect(copy.mint.startsWith('BonkUg9t')).toBe(true);
+    // SOL / USDC quote sides are never results, and each mint appears once
+    expect(res.some((x: any) => x.mint === WSOL_MINT || x.mint === 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v')).toBe(false);
+    expect(new Set(res.map((x: any) => x.mint)).size).toBe(res.length);
+  });
+  it('resolves only the top few CoinGecko coins and caches for 5 minutes', async () => {
+    await call('GET', '/v1/search?q=bonk');
+    const coinCalls = cgCalls.filter((u) => u.includes('/coins/')).length;
+    expect(coinCalls).toBeLessThan(5); // bonk itself is mapped via the pool search, not /coins
+    expect(cgCalls.some((u) => u.includes('/coins/bonk?'))).toBe(false);
+    const n = cgCalls.length;
+    await call('GET', '/v1/search?q=BONK');
+    expect(cgCalls.length).toBe(n);
+  });
+  it('an address is returned as is; bad queries are 400', async () => {
+    const a = await call('GET', `/v1/search?q=${BONK}`);
+    expect(a.body.results).toEqual([{ mint: BONK, name: null, symbol: null, imageUrl: null, listed: false, marketCapRank: null, liquidityUsd: null, priceUsd: null, copycat: false }]);
+    expect(cgCalls.length).toBe(0);
+    expect((await call('GET', '/v1/search?q=b')).body).toMatchObject({ error: 'invalid_query' });
+    expect((await call('GET', `/v1/search?q=${'x'.repeat(41)}`)).body).toMatchObject({ error: 'invalid_query' });
+    expect((await call('GET', '/v1/search')).status).toBe(400);
+    const none = await call('GET', '/v1/search?q=zzqx');
+    expect(none.body.results).toEqual([]);
+  });
+  it('502 only when both CoinGecko lookups fail', async () => {
+    cgFail = true;
+    expect((await call('GET', '/v1/search?q=bonk')).body).toMatchObject({ error: 'upstream_error' });
   });
 });

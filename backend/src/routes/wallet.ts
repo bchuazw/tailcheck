@@ -28,6 +28,11 @@ export interface ParsedTokenAccount {
   isNative: boolean;
   closeAuthority: string | null;
   extensions: Json[];
+  /** Address approved to spend from this account (SPL Approve), or null. */
+  delegate: string | null;
+  /** Raw amount the delegate may still spend ("0" when none). */
+  delegatedAmount: string;
+  delegatedUi: number;
 }
 
 export function parseTokenAccount(pubkey: string, acc: Json): ParsedTokenAccount | null {
@@ -51,7 +56,106 @@ export function parseTokenAccount(pubkey: string, acc: Json): ParsedTokenAccount
     isNative: !!info.isNative,
     closeAuthority: info.closeAuthority ?? null,
     extensions: Array.isArray(info.extensions) ? info.extensions : [],
+    delegate: typeof info.delegate === 'string' ? info.delegate : null,
+    delegatedAmount: String(info.delegatedAmount?.amount ?? '0'),
+    delegatedUi: num(info.delegatedAmount?.uiAmountString) ?? num(info.delegatedAmount?.uiAmount) ?? 0,
   };
+}
+
+/** Why a delegate approval on this account cannot be revoked by `owner` (null = revocable). */
+export function revokeBlocker(a: ParsedTokenAccount, owner: string): string | null {
+  if (a.owner !== owner) return 'not owned by this wallet';
+  if (!a.delegate) return 'no delegate to revoke';
+  if (a.state === 'frozen') return 'account is frozen';
+  return null;
+}
+
+/** Token names / tickers that advertise a website or a "claim" are spam airdrops (phishing bait). */
+const SPAM_DOMAIN = /\b[a-z0-9-]+\.(com|io|xyz|net|org|app|fun|site|gg|live|online|top|vip|club|pro|cc|link|me)\b/i;
+const SPAM_WORDS = /\b(claim|airdrop|visit|reward|voucher|https?:\/\/|www\.|t\.me\/)/i;
+export function isSpamName(...texts: (string | null | undefined)[]): boolean {
+  return texts.some((t) => typeof t === 'string' && (SPAM_DOMAIN.test(t) || SPAM_WORDS.test(t)));
+}
+
+export type ThreatKind = 'delegate' | 'trap' | 'spam' | 'frozen';
+export interface Threat {
+  kind: ThreatKind;
+  account: string;
+  mint: string;
+  symbol: string | null;
+  detail: string;
+  /** 'delegate' only: who can spend, and how much (token units). */
+  delegate?: string;
+  delegatedAmount?: number;
+}
+
+function fmtTokens(n: number): string {
+  if (n >= 1e9) return `${Number((n / 1e9).toPrecision(3))}B`;
+  if (n >= 1e6) return `${Number((n / 1e6).toPrecision(3))}M`;
+  if (n >= 1e3) return `${Number((n / 1e3).toPrecision(3))}k`;
+  return `${Number(n.toPrecision(4))}`;
+}
+
+/**
+ * Wallet threat sweep: live spending approvals (delegates), tokens whose creator can take them
+ * (permanent delegate), frozen balances and spam airdrops. Pure; `meta` gives symbol / name / traps
+ * per mint, `listed` marks mints CoinGecko lists (never called spam).
+ */
+export function walletThreats(
+  accounts: ParsedTokenAccount[],
+  meta: Map<string, { symbol: string | null; name: string | null; traps: string[]; listed: boolean }>,
+): Threat[] {
+  const out: Threat[] = [];
+  for (const a of accounts) {
+    const m = meta.get(a.mint);
+    const symbol = m?.symbol ?? null;
+    const sym = symbol ? `$${symbol}` : 'this token';
+    if (a.delegate && a.delegatedAmount !== '0') {
+      out.push({
+        kind: 'delegate',
+        account: a.account,
+        mint: a.mint,
+        symbol,
+        detail: `Someone can still spend up to ${fmtTokens(a.delegatedUi)} of your ${sym}. Revoke the approval unless you still use the app that asked for it.`,
+        delegate: a.delegate,
+        delegatedAmount: a.delegatedUi,
+      });
+    }
+    if (a.amount === '0') continue;
+    if (m?.traps.includes('PERMANENT_DELEGATE')) {
+      out.push({ kind: 'trap', account: a.account, mint: a.mint, symbol, detail: `The creator of ${sym} can move or burn tokens straight out of your wallet (permanent delegate).` });
+    }
+    if (a.state === 'frozen') {
+      out.push({ kind: 'frozen', account: a.account, mint: a.mint, symbol, detail: `Your ${sym} is frozen: you can't send or sell it until the issuer unfreezes it.` });
+    }
+    if (m && !m.listed && isSpamName(m.symbol, m.name)) {
+      out.push({
+        kind: 'spam',
+        account: a.account,
+        mint: a.mint,
+        symbol,
+        detail: `${sym} looks like a spam airdrop: its name advertises a website or a "claim". Don't visit it or sign anything it asks for; you can burn it and get the rent back.`,
+      });
+    }
+  }
+  return out;
+}
+
+/** Names for mints CoinGecko does not know (Jupiter's public token list), best-effort, max 100. */
+async function jupiterNames(mints: string[]): Promise<Map<string, { symbol: string | null; name: string | null }>> {
+  const out = new Map<string, { symbol: string | null; name: string | null }>();
+  if (mints.length === 0) return out;
+  try {
+    const res = await fetch(`https://lite-api.jup.ag/tokens/v2/search?query=${mints.slice(0, 100).join(',')}`, { signal: AbortSignal.timeout(4000) });
+    if (!res.ok) return out;
+    const list = (await res.json()) as Json[];
+    for (const t of Array.isArray(list) ? list : []) {
+      if (typeof t?.id === 'string') out.set(t.id, { symbol: typeof t.symbol === 'string' ? t.symbol : null, name: typeof t.name === 'string' ? t.name : null });
+    }
+  } catch {
+    /* names are optional */
+  }
+  return out;
 }
 
 /** Why an account cannot be closed by `owner` (null = closable once empty). */
@@ -166,10 +270,18 @@ async function buildWallet(env: Env, owner: string, cluster: Cluster, ctx?: Exec
       : Promise.resolve(null),
   ]);
 
+  // Names for held mints CoinGecko does not know (spam airdrops usually): the on-mint Token-2022
+  // metadata, else Jupiter's public token list (best-effort, mainnet only).
+  const unnamed = cluster === 'mainnet' ? heldMints.filter((m) => !lite.get(m)?.market?.symbol && !lite.get(m)?.token2022?.symbol && !sgtMints.has(m)) : [];
+  const jupNames = await jupiterNames(unnamed);
+
   const tokens = held.map((a) => {
     const t = lite.get(a.mint);
     const priceUsd = t?.priceUsd ?? null;
     const valueUsd = priceUsd !== null ? a.uiAmount * priceUsd : null;
+    const traps: string[] = t?.traps ?? [];
+    const jn = jupNames.get(a.mint);
+    const level = traps.includes('PERMANENT_DELEGATE') ? 'high' : (t?.level ?? 'unknown');
     return {
       mint: a.mint,
       account: a.account,
@@ -177,12 +289,14 @@ async function buildWallet(env: Env, owner: string, cluster: Cluster, ctx?: Exec
       amount: a.amount,
       uiAmount: a.uiAmount,
       decimals: a.decimals,
-      symbol: t?.market?.symbol ?? (sgtMints.has(a.mint) ? 'SGT' : null),
-      name: t?.market?.name ?? (sgtMints.has(a.mint) ? 'Seeker Genesis Token' : null),
+      symbol: t?.market?.symbol ?? (sgtMints.has(a.mint) ? 'SGT' : null) ?? t?.token2022?.symbol ?? jn?.symbol ?? null,
+      name: t?.market?.name ?? (sgtMints.has(a.mint) ? 'Seeker Genesis Token' : null) ?? t?.token2022?.name ?? jn?.name ?? null,
       imageUrl: t?.market?.imageUrl ?? null,
       priceUsd,
       valueUsd: round(valueUsd),
-      level: t?.level ?? 'unknown',
+      level,
+      traps,
+      _listed: !!t?.market?.coingeckoCoinId,
       _a: a,
       _priced: pricedSet.has(a.mint) || cluster === 'devnet',
       _liq: t?.liquidityUsd ?? null,
@@ -208,12 +322,23 @@ async function buildWallet(env: Env, owner: string, cluster: Cluster, ctx?: Exec
   const tokensUsd = tokens.reduce((s, t) => s + (t.valueUsd ?? 0), 0);
   const reclaimLamports = emptyAccounts.reduce((s, a) => s + a.lamports, 0) + dustAccounts.reduce((s, a) => s + a.lamports, 0);
 
+  const meta = new Map<string, { symbol: string | null; name: string | null; traps: string[]; listed: boolean }>();
+  for (const t of tokens) if (!meta.has(t.mint)) meta.set(t.mint, { symbol: t.symbol, name: t.name, traps: t.traps, listed: t._listed });
+  for (const a of accounts) {
+    if (!meta.has(a.mint)) {
+      const t = lite.get(a.mint);
+      meta.set(a.mint, { symbol: t?.market?.symbol ?? null, name: t?.market?.name ?? null, traps: [], listed: !!t?.market?.coingeckoCoinId });
+    }
+  }
+  const threats = walletThreats(accounts, meta);
+
   return {
     owner,
     cluster,
     sol,
     solPriceUsd: solPrice,
-    tokens: tokens.map(({ _a, _priced, _liq, _priceOk, ...t }) => t),
+    tokens: tokens.map(({ _a, _priced, _liq, _priceOk, _listed, ...t }) => t),
+    threats,
     emptyAccounts,
     dustAccounts,
     totalUsd: round(tokensUsd + (solPrice ? sol * solPrice : 0)),

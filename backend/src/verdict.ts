@@ -7,6 +7,8 @@
 //   there is no market at all).
 // - We never claim certainty: "Lower risk", never "safe".
 
+import type { Token2022Info } from './token2022';
+
 export type Severity = 'good' | 'warn' | 'bad';
 export type Level = 'low' | 'caution' | 'high' | 'unknown';
 
@@ -55,6 +57,12 @@ export interface VerdictInput {
   gtScore?: number | null;
   gtVerified?: boolean | null;
   coingeckoCoinId?: string | null;
+  /** Token-2022 mint extensions (null / absent for SPL Token mints or when the mint was not read). */
+  token2022?: Token2022Info | null;
+  /** A CoinGecko-listed Solana coin with the same ticker but a different mint. */
+  impostorOf?: { symbol: string; name: string } | null;
+  /** Jupiter quote to sell about `inUsd` of the token for SOL (absent when not checked / timed out). */
+  exit?: { routeFound: boolean; priceImpactPct: number | null; inUsd: number } | null;
 }
 
 /** Thresholds in one place so they are easy to review (also rendered in API.md). */
@@ -85,6 +93,9 @@ export const T = {
   manyHolders: 10_000,
   holdersFalling: -10,
   holdersGrowing: 10,
+  transferFeeBadBps: 500, // transfer fees above 5% are a red flag
+  exitImpactWarn: 10, // % price impact of a $100 sell
+  exitIndexHours: 1, // "no route" is ignored for markets younger than this (Jupiter indexing lag)
   pumpedWarn: 200,
   pumpedBad: 1000,
   launchpadEarlyHours: 7 * 24,
@@ -123,6 +134,17 @@ const POINTS: Record<string, number> = {
   HOLDERS_FALLING: 10,
   GT_SCORE_LOW: 10,
   NO_MARKET: 0,
+  PERMANENT_DELEGATE: 60,
+  PERMANENT_DELEGATE_ISSUER: 6,
+  TRANSFER_FEE_WARN: 10,
+  TRANSFER_FEE_BAD: 30,
+  TRANSFER_HOOK: 12,
+  NON_TRANSFERABLE: 40,
+  DEFAULT_FROZEN: 30,
+  METADATA_MUTABLE: 4,
+  IMPOSTOR: 35,
+  NO_EXIT_ROUTE: 40,
+  EXIT_PRICE_IMPACT: 10,
   // good: the absence of a red flag (revoked authorities, no honeypot) is shown to the user but
   // does not lower the score; only positive evidence (depth, age, breadth, listing) does.
   MINT_REVOKED: 0,
@@ -191,6 +213,68 @@ export function isEstablished(i: VerdictInput): boolean {
   return listedAndVerified && broad && mature && liquid;
 }
 
+const fmtBps = (bps: number) => `${Number((bps / 100).toFixed(2))}%`;
+
+function fmtAmount(n: number): string {
+  if (n >= 1e6) return `${Number((n / 1e6).toPrecision(3))}M`;
+  if (n >= 1e3) return `${Number((n / 1e3).toPrecision(3))}k`;
+  return `${Number(n.toPrecision(3))}`;
+}
+
+/**
+ * Reasons from Token-2022 mint extensions. Shared by the full check and the lite (watch / wallet)
+ * verdicts. `established` softens the permanent-delegate flag the same way issuer authorities are.
+ */
+export function token2022Reasons(t: Token2022Info | null | undefined, established: boolean): Reason[] {
+  const out: Reason[] = [];
+  if (!t) return out;
+  const add = (code: string, severity: Severity, title: string, detail: string, pointsKey = code) =>
+    out.push({ code, severity, title, detail, points: POINTS[pointsKey] ?? 0 });
+  if (t.permanentDelegate) {
+    if (established) {
+      add(
+        'PERMANENT_DELEGATE',
+        'warn',
+        'Issuer can move or burn tokens',
+        "The issuer keeps a permanent delegate that can move or burn tokens in any holder's wallet, which regulated issuers keep for legal recovery.",
+        'PERMANENT_DELEGATE_ISSUER',
+      );
+    } else {
+      add('PERMANENT_DELEGATE', 'bad', 'Creator can take your tokens', "This token has a permanent delegate: its creator can move or burn tokens straight out of any holder's wallet.");
+    }
+  }
+  if (t.nonTransferable) {
+    add('NON_TRANSFERABLE', 'bad', "This token can't be transferred or sold", 'The token is marked non-transferable on chain, so once you hold it you cannot send or sell it.');
+  }
+  if (t.defaultFrozen) {
+    add('DEFAULT_FROZEN', 'bad', 'New holders start frozen', "Every new holder's tokens start frozen until the creator unfreezes them, so you may be unable to sell what you buy.");
+  }
+  if (t.transferFeeBps !== null && t.transferFeeBps > 0) {
+    const bad = t.transferFeeBps > T.transferFeeBadBps;
+    const cap = t.transferFeeMax !== null ? ` (capped at ${fmtAmount(t.transferFeeMax)} tokens per transfer)` : '';
+    add(
+      'TRANSFER_FEE',
+      bad ? 'bad' : 'warn',
+      `Every transfer costs ${fmtBps(t.transferFeeBps)}`,
+      `The token takes a ${fmtBps(t.transferFeeBps)} fee on every transfer${cap}, including when you buy and sell, and the creator can change it.`,
+      bad ? 'TRANSFER_FEE_BAD' : 'TRANSFER_FEE_WARN',
+    );
+  }
+  if (t.transferHookProgram) {
+    add('TRANSFER_HOOK', 'warn', 'Transfers run custom code', "Every transfer runs the creator's own program, which can block or tax sells.");
+  }
+  if (t.metadataUpdateAuthority && !established) {
+    add('METADATA_MUTABLE', 'warn', 'Name and logo can still be changed', 'The creator can still change the token name, ticker and logo, a trick used to impersonate other tokens.');
+  }
+  return out;
+}
+
+/** Token-2022 trap codes for wallet rows (the issuer-explained delegate and metadata are not traps). */
+export function trapCodes(reasons: Reason[]): string[] {
+  const traps = new Set(['PERMANENT_DELEGATE', 'NON_TRANSFERABLE', 'DEFAULT_FROZEN', 'TRANSFER_FEE', 'TRANSFER_HOOK']);
+  return reasons.filter((r) => traps.has(r.code) && !(r.code === 'PERMANENT_DELEGATE' && r.severity !== 'bad')).map((r) => r.code);
+}
+
 export function assess(i: VerdictInput): Verdict {
   const reasons: Reason[] = [];
   let score = 0;
@@ -243,6 +327,38 @@ export function assess(i: VerdictInput): Verdict {
     }
   } else if (i.freezeAuthority === false) {
     add('FREEZE_REVOKED', 'good', 'Tokens cannot be frozen', 'Nobody has the power to freeze your tokens in your wallet.');
+  }
+
+  // --- Token-2022 extensions -------------------------------------------------------------
+  const t22 = token2022Reasons(i.token2022, established);
+  for (const r of t22) {
+    reasons.push(r);
+    score += r.points;
+  }
+  const delegateTrap = t22.some((r) => r.code === 'PERMANENT_DELEGATE' && r.severity === 'bad');
+
+  // --- Impostor ----------------------------------------------------------------------------
+  if (i.impostorOf && !i.coingeckoCoinId) {
+    const sym = i.impostorOf.symbol.toUpperCase();
+    add('IMPOSTOR', 'bad', `Not the real $${sym}`, `CoinGecko lists a different $${sym} on Solana (${i.impostorOf.name}). This one is a separate token that copies its ticker.`);
+  }
+
+  // --- Can I sell? (Jupiter quote) -----------------------------------------------------------
+  if (i.exit) {
+    // Jupiter needs a few minutes to index brand-new launchpad tokens, so "no route" on a market
+    // younger than an hour is not evidence of a trap (the `exit` object still says routeFound false).
+    const tooNewToJudge = isNum(i.marketAgeHours) && i.marketAgeHours < T.exitIndexHours;
+    if (!i.exit.routeFound && !tooNewToJudge) {
+      add('NO_EXIT_ROUTE', 'bad', 'No way to sell right now', 'Jupiter found no route to sell this token for SOL.');
+    } else if (isNum(i.exit.priceImpactPct) && i.exit.priceImpactPct > T.exitImpactWarn) {
+      const usd = fmtUsd(i.exit.inUsd);
+      add(
+        'EXIT_PRICE_IMPACT',
+        'warn',
+        `Selling ${usd} moves the price ${fmtPct(i.exit.priceImpactPct)}`,
+        `Jupiter's best route to sell ${usd} of this token for SOL has a ${fmtPct(i.exit.priceImpactPct)} price impact, so you would get much less than the market price.`,
+      );
+    }
   }
 
   // --- Market depth ------------------------------------------------------------------------
@@ -423,7 +539,7 @@ export function assess(i: VerdictInput): Verdict {
   const riskScore = Math.max(0, Math.min(100, Math.round(score)));
 
   let level: Level;
-  if (i.honeypot === 'yes') level = 'high';
+  if (i.honeypot === 'yes' || delegateTrap) level = 'high';
   else if (!i.hasMarket) level = 'unknown';
   else if (bad >= 2 || riskScore >= T.highScore) level = 'high';
   else if (bad === 1 || riskScore >= T.cautionScore || warn >= 3) level = 'caution';

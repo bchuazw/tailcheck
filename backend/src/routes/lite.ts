@@ -8,7 +8,8 @@ import { cg, Json } from '../coingecko';
 import { Env, num } from '../http';
 import { parseTokenMarket, TokenMarket } from '../market';
 import { Cluster, getMultipleAccounts } from '../rpc';
-import { assess, Level, Verdict } from '../verdict';
+import { parseMintAccount, Token2022Info } from '../token2022';
+import { assess, isEstablished, Level, token2022Reasons, trapCodes, Verdict, VerdictInput } from '../verdict';
 import { levelKey, StoredLevel, verdictKey } from './token';
 
 export type LevelSource = 'full' | 'lite';
@@ -38,7 +39,13 @@ export interface LiteToken {
   levelSource: LevelSource;
   /** true when the price lookup covering this mint answered (a missing price then means "no price"). */
   priceOk: boolean;
+  /** Token-2022 extensions of the mint (null for SPL Token mints or when the mint read failed). */
+  token2022: Token2022Info | null;
+  /** Token-2022 trap codes (e.g. PERMANENT_DELEGATE), [] when none. */
+  traps: string[];
 }
+
+type MintAuth = { mintAuthority: boolean | null; freezeAuthority: boolean | null; token2022?: Token2022Info | null };
 
 function chunks<T>(a: T[], n: number): T[][] {
   const out: T[][] = [];
@@ -49,7 +56,7 @@ function chunks<T>(a: T[], n: number): T[][] {
 export async function liteTokens(
   env: Env,
   mints: string[],
-  opts: { ctx?: ExecutionContext; cluster?: Cluster; authorities?: Map<string, { mintAuthority: boolean | null; freezeAuthority: boolean | null }> } = {},
+  opts: { ctx?: ExecutionContext; cluster?: Cluster; authorities?: Map<string, MintAuth> } = {},
 ): Promise<Map<string, LiteToken>> {
   const { ctx } = opts;
   const out = new Map<string, LiteToken>();
@@ -63,14 +70,14 @@ export async function liteTokens(
       ? Promise.resolve(opts.authorities)
       : getMultipleAccounts(env, opts.cluster ?? 'mainnet', mints, 'jsonParsed')
           .then((accs) => {
-            const m = new Map<string, { mintAuthority: boolean | null; freezeAuthority: boolean | null }>();
+            const m = new Map<string, MintAuth>();
             accs.forEach((a: Json, i: number) => {
-              const info = a?.data?.parsed?.type === 'mint' ? a.data.parsed.info : null;
-              if (info) m.set(mints[i], { mintAuthority: info.mintAuthority != null, freezeAuthority: info.freezeAuthority != null });
+              const p = parseMintAccount(a);
+              if (p) m.set(mints[i], { mintAuthority: p.mintAuthority, freezeAuthority: p.freezeAuthority, token2022: p.token2022 });
             });
             return m;
           })
-          .catch(() => new Map()),
+          .catch(() => new Map<string, MintAuth>()),
   ]);
 
   const markets = new Map<string, TokenMarket>();
@@ -107,23 +114,26 @@ export async function liteTokens(
       const liquidityUsd = liq !== undefined && liq > 0 ? liq : m?.liquidityUsd ?? null;
       const change24hPct = change.get(mint) ?? m?.mainPool?.change24hPct ?? null;
       const full = await fullLevel(mint);
-      const v =
-        full ??
-        assess({
-          mint,
-          hasMarket: priceUsd !== null && (liquidityUsd ?? 0) > 0,
-          priceUsd,
-          fdvUsd: m?.fdvUsd,
-          liquidityUsd,
-          volume24hUsd: vol.get(mint) ?? m?.volume24hUsd,
-          change24hPct,
-          marketAgeHours: m?.marketAgeHours,
-          trades24h: m?.mainPool?.trades24h ?? null,
-          mintAuthority: a?.mintAuthority ?? null,
-          freezeAuthority: a?.freezeAuthority ?? null,
-          coingeckoCoinId: m?.coingeckoCoinId,
-        });
+      const input: VerdictInput = {
+        mint,
+        hasMarket: priceUsd !== null && (liquidityUsd ?? 0) > 0,
+        priceUsd,
+        fdvUsd: m?.fdvUsd,
+        liquidityUsd,
+        volume24hUsd: vol.get(mint) ?? m?.volume24hUsd,
+        change24hPct,
+        marketAgeHours: m?.marketAgeHours,
+        trades24h: m?.mainPool?.trades24h ?? null,
+        mintAuthority: a?.mintAuthority ?? null,
+        freezeAuthority: a?.freezeAuthority ?? null,
+        coingeckoCoinId: m?.coingeckoCoinId,
+        token2022: a?.token2022 ?? null,
+      };
+      const v = full ?? assess(input);
+      const token2022 = a?.token2022 ?? null;
       out.set(mint, {
+        token2022,
+        traps: trapCodes(token2022Reasons(token2022, isEstablished(input))),
         mint,
         market: m,
         priceUsd,

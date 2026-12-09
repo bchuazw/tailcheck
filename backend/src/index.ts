@@ -2,7 +2,9 @@
 
 import { attribution, corsPreflight, Env, errorResponse, HttpError, json } from './http';
 import { parseCluster, RpcError } from './rpc';
+import { getExit } from './routes/exit';
 import { getRadar } from './routes/radar';
+import { getSearch } from './routes/search';
 import { buildReclaim } from './routes/reclaim';
 import { sendTx, txStatus } from './routes/send';
 import { verifySiws } from './routes/siws';
@@ -112,6 +114,18 @@ async function route(req: Request, env: Env, ctx?: ExecutionContext): Promise<Re
     if (!isValidAddress(mint)) throw new HttpError(400, 'invalid_mint', 'Not a valid Solana token address (base58, 32 bytes).');
     const body = await getToken(env, mint, ctx);
     return json(body, 200, CACHE_HDR(isPartial(body) ? 10 : 30));
+  }
+
+  if ((mm = path.match(/^\/v1\/exit\/([^/]+)$/))) {
+    if (m !== 'GET') throw new HttpError(405, 'method_not_allowed', 'Use GET.');
+    const mint = decodeURIComponent(mm[1]);
+    if (!isValidAddress(mint)) throw new HttpError(400, 'invalid_mint', 'Not a valid Solana token address (base58, 32 bytes).');
+    return json(await getExit(env, mint, q.get('amount'), q.get('usd'), ctx), 200, CACHE_HDR(15));
+  }
+
+  if (path === '/v1/search') {
+    if (m !== 'GET') throw new HttpError(405, 'method_not_allowed', 'Use GET.');
+    return json(await getSearch(env, q.get('q'), ctx), 200, CACHE_HDR(60));
   }
 
   if (path === '/v1/watch') {

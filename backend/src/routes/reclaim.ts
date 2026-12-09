@@ -1,8 +1,12 @@
 // POST /v1/reclaim/build: unsigned transactions that close empty token accounts and burn-then-close
 // dust accounts, returning the rent to the owner. Every account is re-checked on chain.
 
-import { getBurnCheckedInstruction as burnToken, getCloseAccountInstruction as closeToken } from '@solana-program/token';
-import { getBurnCheckedInstruction as burnToken22, getCloseAccountInstruction as closeToken22 } from '@solana-program/token-2022';
+import { getBurnCheckedInstruction as burnToken, getCloseAccountInstruction as closeToken, getRevokeInstruction as revokeToken } from '@solana-program/token';
+import {
+  getBurnCheckedInstruction as burnToken22,
+  getCloseAccountInstruction as closeToken22,
+  getRevokeInstruction as revokeToken22,
+} from '@solana-program/token-2022';
 import {
   address,
   appendTransactionMessageInstructions,
@@ -21,7 +25,7 @@ import { cg } from '../coingecko';
 import { Env, HttpError, json, num } from '../http';
 import { Cluster, getMultipleAccounts, parseCluster, rpc, TOKEN_PROGRAM } from '../rpc';
 import { isValidAddress } from '../validate';
-import { burnBlocker, closeBlocker, parseTokenAccount, ParsedTokenAccount } from './wallet';
+import { burnBlocker, closeBlocker, parseTokenAccount, ParsedTokenAccount, revokeBlocker } from './wallet';
 
 export const MAX_RECLAIM_ACCOUNTS = 100;
 export const MAX_TX_BYTES = 1232;
@@ -49,12 +53,18 @@ function computeBudgetIxs(ops: number): Instruction[] {
 interface Op {
   account: ParsedTokenAccount;
   burn: boolean;
+  /** Revoke the account's delegate approval (the account stays open). */
+  revoke?: boolean;
 }
 
 function opInstructions(op: Op, owner: string): Instruction[] {
   const signer = createNoopSigner(address(owner));
   const acct = address(op.account.account);
   const isLegacy = op.account.programId === TOKEN_PROGRAM;
+  if (op.revoke) {
+    const input = { source: acct, owner: signer };
+    return [isLegacy ? revokeToken(input) : revokeToken22(input)];
+  }
   const ixs: Instruction[] = [];
   if (op.burn) {
     const input = { account: acct, mint: address(op.account.mint), authority: signer, amount: BigInt(op.account.amount), decimals: op.account.decimals };
@@ -103,6 +113,8 @@ interface Body {
   cluster?: unknown;
   close?: unknown;
   burnAndClose?: unknown;
+  /** Token accounts whose delegate approval should be revoked (SPL Revoke; the account stays open). */
+  revoke?: unknown;
   /**
    * Devnet only. Public devnet RPCs refuse or rate-limit cloud servers, so the phone (which can reach
    * them) may send what it read itself: a finalized blockhash and the jsonParsed account objects
@@ -126,10 +138,18 @@ export async function buildReclaim(env: Env, body: Body, clusterParam: string | 
   const cluster: Cluster = parseCluster((typeof body.cluster === 'string' ? body.cluster : null) ?? clusterParam);
   const close = addrList(body.close, 'close');
   const burnAndClose = addrList(body.burnAndClose, 'burnAndClose');
-  const all = [...close, ...burnAndClose];
-  if (all.length === 0) throw new HttpError(400, 'nothing_to_do', 'Pass at least one account in close or burnAndClose.');
+  const revokeReq = addrList(body.revoke, 'revoke');
+  const closing = [...close, ...burnAndClose];
+  if (closing.length + revokeReq.length === 0) throw new HttpError(400, 'nothing_to_do', 'Pass at least one account in close, burnAndClose or revoke.');
+  if (new Set(closing).size !== closing.length || new Set(revokeReq).size !== revokeReq.length) {
+    throw new HttpError(400, 'duplicate_accounts', 'Each account may appear only once.');
+  }
+  // Closing an account also drops its delegate, so a revoke for an account being closed is skipped.
+  const closingSet = new Set(closing);
+  const preSkipped = revokeReq.filter((a) => closingSet.has(a)).map((account) => ({ account, reason: 'account is closed in this request, which also removes the delegate' }));
+  const revoke = revokeReq.filter((a) => !closingSet.has(a));
+  const all = [...closing, ...revoke];
   if (all.length > MAX_RECLAIM_ACCOUNTS) throw new HttpError(400, 'too_many_accounts', `At most ${MAX_RECLAIM_ACCOUNTS} accounts per request.`);
-  if (new Set(all).size !== all.length) throw new HttpError(400, 'duplicate_accounts', 'Each account may appear only once.');
 
   // Re-check every account on chain (devnet may use the phone's own snapshot instead).
   const snap = body.snapshot;
@@ -149,12 +169,17 @@ export async function buildReclaim(env: Env, body: Body, clusterParam: string | 
     ]);
   }
   // Accounts that cannot be reclaimed are skipped with a reason; the rest are still built.
-  const skipped: { account: string; reason: string }[] = [];
+  const skipped: { account: string; reason: string }[] = [...preSkipped];
   let ops: Op[] = [];
   all.forEach((addr, i) => {
-    const burn = i >= close.length;
+    const burn = i >= close.length && i < closing.length;
     const parsed = accs[i] ? parseTokenAccount(addr, accs[i]) : null;
     if (!parsed) return skipped.push({ account: addr, reason: 'not a token account (or it no longer exists)' });
+    if (i >= closing.length) {
+      const rb = revokeBlocker(parsed, owner);
+      if (rb) return skipped.push({ account: addr, reason: rb });
+      return ops.push({ account: parsed, burn: false, revoke: true });
+    }
     const blocker = closeBlocker(parsed, owner) ?? (burn ? burnBlocker(parsed) : parsed.amount !== '0' && !parsed.isNative ? 'account still holds tokens; use burnAndClose' : null);
     if (blocker) return skipped.push({ account: addr, reason: blocker });
     ops.push({ account: parsed, burn });
@@ -190,15 +215,16 @@ export async function buildReclaim(env: Env, body: Body, clusterParam: string | 
 
   const blockhash = { blockhash: bh.value.blockhash, lastValidBlockHeight: BigInt(bh.value.lastValidBlockHeight) };
   const transactions = packTransactions(owner, blockhash, ops);
-  const lamports = ops.reduce((s, o) => s + o.account.lamports, 0);
+  const lamports = ops.filter((o) => !o.revoke).reduce((s, o) => s + o.account.lamports, 0);
   return json({
     owner,
     cluster,
     transactions,
     reclaimSol: lamports / 1e9,
     count: ops.length,
-    closed: ops.filter((o) => !o.burn).length,
+    closed: ops.filter((o) => !o.burn && !o.revoke).length,
     burned: ops.filter((o) => o.burn).length,
+    revoked: ops.filter((o) => o.revoke).length,
     skipped,
     blockhash: bh.value.blockhash,
     lastValidBlockHeight: bh.value.lastValidBlockHeight,

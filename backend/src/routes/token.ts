@@ -3,9 +3,24 @@
 import { cached, store } from '../cache';
 import { cg, cgFetch, Json } from '../coingecko';
 import { attribution, Env, HttpError, num, round } from '../http';
+import { findImpostorOf, ListedCoin } from '../impostor';
 import { chartPoints, holdersChange, parseInfo, parseTokenMarket } from '../market';
-import { getMultipleAccounts } from '../rpc';
+import { MintAccount, readMint, token2022Json } from '../token2022';
 import { assess, headline, Level, Reason, Verdict } from '../verdict';
+import { EXIT_DEFAULT_USD, exitForUsd } from './exit';
+
+const WSOL = 'So11111111111111111111111111111111111111112';
+/** Impostor lookups are cached for an hour; on a cold cache, give up after this long. */
+const IMPOSTOR_TIMEBOX_MS = 5000;
+
+/** Resolve to null instead of waiting longer than `ms` (or on failure). */
+function timebox<T>(p: Promise<T>, ms: number): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const t = new Promise<null>((r) => {
+    timer = setTimeout(() => r(null), ms);
+  });
+  return Promise.race([p.catch(() => null), t]).finally(() => clearTimeout(timer));
+}
 
 export const verdictKey = (mint: string) => `verdict:${mint}`;
 /** Long-lived copy of the last full verdict's level (watch / radar prefer it over a lite level). */
@@ -37,17 +52,6 @@ export function withPartialData(v: Verdict): Verdict {
 
 export const isPartial = (body: Json): boolean => !!body?.verdict?.reasons?.some((r: Reason) => r.code === 'DATA_PARTIAL');
 
-/** Fallback when CoinGecko has no authority info: read the mint account on chain. */
-async function onchainAuthorities(env: Env, mint: string): Promise<{ mintAuthority: boolean | null; freezeAuthority: boolean | null }> {
-  try {
-    const [acc] = await getMultipleAccounts(env, 'mainnet', [mint], 'jsonParsed');
-    const info = acc?.data?.parsed?.type === 'mint' ? acc.data.parsed.info : null;
-    if (!info) return { mintAuthority: null, freezeAuthority: null };
-    return { mintAuthority: info.mintAuthority != null, freezeAuthority: info.freezeAuthority != null };
-  } catch {
-    return { mintAuthority: null, freezeAuthority: null };
-  }
-}
 
 export async function buildToken(env: Env, mint: string, ctx?: ExecutionContext): Promise<Json> {
   // A 404 from /info resolves to null ("no info"); any other failure means the holder / honeypot /
@@ -60,7 +64,7 @@ export async function buildToken(env: Env, mint: string, ctx?: ExecutionContext)
       return null;
     }),
     cg.holdersChart(env, mint, ctx).catch(() => null),
-    cg.simplePrice(env, [mint], ctx).catch(() => null),
+    cg.simplePrice(env, mint === WSOL ? [mint] : [mint, WSOL], ctx).catch(() => null),
   ]);
   if (!tok?.data && !infoRaw?.data) {
     throw new HttpError(404, 'token_not_found', 'CoinGecko has no data for this token on Solana.');
@@ -72,33 +76,43 @@ export async function buildToken(env: Env, mint: string, ctx?: ExecutionContext)
   const pool = m?.mainPool ?? null;
   const hasMarket = !!m && (m.priceUsd !== null || (m.pools.length > 0 && (m.liquidityUsd ?? 0) > 0));
 
-  let mintAuthority = info?.mintAuthority ?? null;
-  let freezeAuthority = info?.freezeAuthority ?? null;
-  if (mintAuthority === null || freezeAuthority === null) {
-    const oc = await onchainAuthorities(env, mint);
-    mintAuthority ??= oc.mintAuthority;
-    freezeAuthority ??= oc.freezeAuthority;
-  }
-
   const sAttr = simple?.data?.attributes;
   const change24hPct = num(sAttr?.h24_price_change_percentage?.[mint]) ?? pool?.change24hPct ?? null;
+  const solPriceUsd = num(sAttr?.token_prices?.[WSOL]);
+  const coingeckoCoinId = m?.coingeckoCoinId ?? info?.coingeckoCoinId ?? null;
+  const symbol = m?.symbol ?? info?.symbol ?? null;
 
   // 1-day chart from the main pool; if that pool is too young/quiet for a useful chart, try the
   // next most-traded pool (at most one extra call).
-  let chart: [number, number][] = [];
-  const chartPools = m ? [pool, ...m.pools.filter((p) => p !== pool).sort((x, y) => (y.volume24hUsd ?? 0) - (x.volume24hUsd ?? 0))].filter(Boolean).slice(0, 2) : [];
-  for (const cp of chartPools) {
-    try {
-      const pts = chartPoints(await cg.ohlcv1d(env, cp!.address, mint, ctx));
-      if (pts.length > chart.length) chart = pts;
-    } catch {
-      /* keep what we have */
+  const loadChart = async () => {
+    let chart: [number, number][] = [];
+    const chartPools = m ? [pool, ...m.pools.filter((p) => p !== pool).sort((x, y) => (y.volume24hUsd ?? 0) - (x.volume24hUsd ?? 0))].filter(Boolean).slice(0, 2) : [];
+    for (const cp of chartPools) {
+      try {
+        const pts = chartPoints(await cg.ohlcv1d(env, cp!.address, mint, ctx));
+        if (pts.length > chart.length) chart = pts;
+      } catch {
+        /* keep what we have */
+      }
+      if (chart.length >= 24) break;
     }
-    if (chart.length >= 24) break;
-  }
+    return chart;
+  };
+
+  // In parallel with the chart: the mint account (authorities fallback + Token-2022 extensions), a
+  // time-boxed Jupiter $100 sell quote, and the same-ticker check (unlisted tokens only).
+  const [mintAcc, exit, impostor, chart] = await Promise.all([
+    readMint(env, mint, ctx).catch((): MintAccount | null | undefined => undefined),
+    hasMarket ? exitForUsd(mint, m?.decimals ?? null, m?.priceUsd ?? null, solPriceUsd) : Promise.resolve(null),
+    timebox<ListedCoin | null>(findImpostorOf(env, mint, symbol, coingeckoCoinId, ctx), IMPOSTOR_TIMEBOX_MS),
+    loadChart(),
+  ]);
+
+  const mintAuthority = info?.mintAuthority ?? mintAcc?.mintAuthority ?? null;
+  const freezeAuthority = info?.freezeAuthority ?? mintAcc?.freezeAuthority ?? null;
+  const token2022 = mintAcc?.token2022 ?? null;
 
   const holdersChange7d = holdersChange(hc);
-  const coingeckoCoinId = m?.coingeckoCoinId ?? info?.coingeckoCoinId ?? null;
 
   const assessed: Verdict = assess({
     mint,
@@ -120,13 +134,16 @@ export async function buildToken(env: Env, mint: string, ctx?: ExecutionContext)
     gtScore: info?.gtScore,
     gtVerified: info?.gtVerified,
     coingeckoCoinId,
+    token2022,
+    impostorOf: impostor ? { symbol: impostor.symbol, name: impostor.name } : null,
+    exit: exit ? { routeFound: exit.routeFound, priceImpactPct: exit.priceImpactPct, inUsd: EXIT_DEFAULT_USD } : null,
   });
   const verdict = infoFailed ? withPartialData(assessed) : assessed;
 
   return {
     mint,
     name: m?.name ?? info?.name ?? null,
-    symbol: m?.symbol ?? info?.symbol ?? null,
+    symbol,
     imageUrl: info?.imageUrl ?? m?.imageUrl ?? null,
     priceUsd: m?.priceUsd ?? null,
     change24hPct: round(change24hPct, 4),
@@ -149,6 +166,10 @@ export async function buildToken(env: Env, mint: string, ctx?: ExecutionContext)
     gtVerified: info?.gtVerified ?? null,
     coingeckoCoinId,
     links: info?.links ?? { website: null, twitter: null, telegram: null },
+    tokenProgram: mintAcc ? mintAcc.program : null,
+    token2022: token2022Json(token2022),
+    impostorOf: impostor ?? null,
+    exit: exit ?? null,
     verdict,
     chart: { range: '1d', points: chart },
     updatedAt: new Date(now).toISOString(),

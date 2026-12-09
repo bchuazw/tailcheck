@@ -3,6 +3,7 @@ package com.tailcheck.data
 import com.tailcheck.BuildConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -49,21 +50,32 @@ object Api {
     )
 
     private suspend fun call(request: Request): String = withContext(Dispatchers.IO) {
-        try {
-            client.newCall(request.newBuilder().header("Accept", "application/json").build()).execute().use { r ->
-                val text = r.body?.string().orEmpty()
-                if (!r.isSuccessful) {
-                    val err = runCatching { json.decodeFromString<ApiError>(text) }.getOrNull()
-                    throw ApiException(r.code, friendly(r.code, err?.message ?: err?.error), err?.error)
+        var attempt = 0
+        while (true) {
+            try {
+                return@withContext client.newCall(request.newBuilder().header("Accept", "application/json").build()).execute().use { r ->
+                    val text = r.body?.string().orEmpty()
+                    if (!r.isSuccessful) {
+                        val err = runCatching { json.decodeFromString<ApiError>(text) }.getOrNull()
+                        throw ApiException(r.code, friendly(r.code, err?.message ?: err?.error), err?.error)
+                    }
+                    text
                 }
-                text
+            } catch (e: IOException) {
+                // A screen that left (or restarted its load) cancels the call: that is not a connection problem.
+                ensureActive()
+                if (e is InterruptedIOException && e !is SocketTimeoutException && e.message != "timeout") throw CancellationException("Request cancelled")
+                // Coming back from the wallet app, Android has often closed the pooled connection we try first:
+                // drop stale connections and retry before telling the user anything is wrong.
+                if (attempt++ < 2) {
+                    client.connectionPool.evictAll()
+                    delay(400L * attempt)
+                    continue
+                }
+                throw ApiException(0, "No connection. Check your internet and try again.")
             }
-        } catch (e: IOException) {
-            // A screen that left (or restarted its load) cancels the call: that is not a connection problem.
-            ensureActive()
-            if (e is InterruptedIOException && e !is SocketTimeoutException && e.message != "timeout") throw CancellationException("Request cancelled")
-            throw ApiException(0, "No connection. Check your internet and try again.")
         }
+        @Suppress("UNREACHABLE_CODE") ""
     }
 
     private fun friendly(code: Int, msg: String?): String = when (code) {

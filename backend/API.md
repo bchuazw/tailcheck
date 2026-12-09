@@ -30,6 +30,7 @@ explicitly allowed. The guide also asks that you:
   `too_many_mints`, `invalid_json`, `invalid_body`, `invalid_account`, `duplicate_accounts`,
   `nothing_to_do`, `too_many_accounts`, `invalid_accounts` (+ `invalid: [{account, reason}]`),
   `invalid_tx`, `unsigned_tx`, `tx_rejected`, `invalid_signature`, `invalid_address`,
+  `invalid_amount` / `amount_required` (exit), `invalid_query` (search),
   `token_not_found` (404), `not_found` (404), `method_not_allowed` (405), `body_too_large` (413),
   `rate_limited` (429), `upstream_error` (502), `rpc_error` (502), `upstream_busy` /
   `rpc_unavailable` / `not_configured` / `prices_unavailable` (503), `upstream_timeout` (504),
@@ -37,7 +38,7 @@ explicitly allowed. The guide also asks that you:
   Upstream payloads and the API key are never included.
 - Rate limit: 120 requests / minute / client IP (exact, Durable Object). 429 carries `Retry-After`.
 - Cache: responses are cached server-side (token 60 s, or 15 s when `DATA_PARTIAL`; watch 45 s,
-  radar 180 s, wallet 20 s), so
+  radar 180 s, wallet 20 s, exit 30 s, search 5 min), so
   polling faster than that only returns the same data.
 
 ---
@@ -97,6 +98,53 @@ Field notes:
   level is raised to at least `caution` (never `low`; `high` / `unknown` stay), the response is
   cached only 15 s, and it is not shared with watch / radar / wallet as a full verdict. The app can
   detect it with `verdict.reasons.some(r => r.code === "DATA_PARTIAL")` and offer a refresh.
+
+### Additive fields (2026-12-09): Token-2022, impostor, exit
+
+```json
+"tokenProgram": "token2022",
+"token2022": {
+  "extensions": ["mintCloseAuthority", "permanentDelegate", "transferFeeConfig", "confidentialTransferMint", "confidentialTransferFeeConfig", "transferHook", "metadataPointer", "tokenMetadata"],
+  "permanentDelegate": "2apBGMsS6ti9RyF5TwQTDswXBWskiJP2LD4cUEDqYJjk",
+  "transferFeeBps": 0, "transferFeeMax": null, "transferHookProgram": null,
+  "nonTransferable": false, "defaultFrozen": false,
+  "metadataUpdateAuthority": "2apBGMsS6ti9RyF5TwQTDswXBWskiJP2LD4cUEDqYJjk"
+},
+"impostorOf": null,
+"exit": { "mint": "2b1kV6DkPAnxd5ixfnxCpjxmKwqjjaYmCZfHsFu24GXo", "inAmount": 100.120478, "inAmountRaw": "100120478", "inUsd": 100,
+          "outSol": 1.65202574, "outUsd": 99.8216, "priceImpactPct": 0, "effectiveLossPct": 0.18,
+          "routeFound": true, "routeLabel": "Perena", "routeLabels": ["Perena", "Deriverse", "BisonFi"], "slippageBps": 300 }
+```
+
+(PYUSD, live.) An impostor (live, `BonkUg9t46HnxF4erZzmnB4Ae6oEcDS4V66zqUoUhwWY`, a "Bonk" that is not BONK):
+
+```json
+"impostorOf": { "mint": "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", "name": "Bonk", "symbol": "BONK", "coingeckoId": "bonk", "marketCapUsd": 166195000, "liquidityUsd": 1308120 }
+```
+
+- `tokenProgram`: `"token"` (SPL Token), `"token2022"`, or `null` when the mint could not be read.
+- `token2022`: `null` for SPL Token mints (or when the mint read failed). Otherwise `extensions` =
+  every extension name as Solana's jsonParsed reports it, plus the trap-relevant values:
+  `permanentDelegate` (address or null), `transferFeeBps` (basis points: the higher of the current
+  and the scheduled fee; `0` = fee config present but no fee; `null` = no fee config),
+  `transferFeeMax` (per-transfer cap in token units, `null` = uncapped), `transferHookProgram`
+  (program id or null), `nonTransferable`, `defaultFrozen` (new accounts start frozen),
+  `metadataUpdateAuthority` (on-mint TokenMetadata update authority or null). These drive the
+  `PERMANENT_DELEGATE`, `TRANSFER_FEE`, `TRANSFER_HOOK`, `NON_TRANSFERABLE`, `DEFAULT_FROZEN` and
+  `METADATA_MUTABLE` reasons (see the rules table). SPL Token mints with Metaplex metadata are not
+  checked for mutable metadata.
+- `impostorOf`: only computed for tokens that are **not** CoinGecko-listed (`coingeckoCoinId` null)
+  and have a symbol. CoinGecko `/search?query=<symbol>` → the top 3 coins whose symbol equals it
+  (case-insensitive, best market-cap rank first) → `/coins/{id}` `platforms.solana`. If the
+  best-ranked one with a Solana mint has a different mint (and the token is none of the candidates'
+  Solana mints), `impostorOf = { mint, name, symbol, coingeckoId, marketCapUsd, liquidityUsd }`
+  (the real coin; `marketCapUsd` / `liquidityUsd` may be null) and the verdict gets `IMPOSTOR`.
+  Use it for a "Check the real one" button (`/v1/token/{impostorOf.mint}`). Otherwise `null`.
+  Searches and coin lookups are cached 1 h; on a cold cache the check gives up after 5 s (then `null`).
+- `exit`: a Jupiter quote to sell **$100** of the token for SOL (same shape as `GET /v1/exit`, without
+  `updatedAt` / `attribution`). Only attempted when the token has a market price; time-boxed to
+  2.5 s; `null` when skipped, timed out or Jupiter errored (never counted against the token).
+  `routeFound: false` adds `NO_EXIT_ROUTE`; `priceImpactPct > 10` adds `EXIT_PRICE_IMPACT`.
 
 ## 2. `GET /v1/watch?mints=a,b,...` (max 30)
 
@@ -212,6 +260,40 @@ Rules:
   labelled `symbol: "SGT"`, `name: "Seeker Genesis Token"`). This proves holding, not wallet
   control; for rewards, pair it with Sign-In-With-Solana as Solana Mobile recommends.
 
+### Additive fields (2026-12-09): traps and threat sweep
+
+```json
+"tokens": [ { "...": "...", "level": "high", "traps": ["PERMANENT_DELEGATE", "TRANSFER_FEE"] } ],
+"threats": [
+  { "kind": "delegate", "account": "<token account>", "mint": "<mint>", "symbol": "Bonk",
+    "detail": "Someone can still spend up to 1k of your $Bonk. Revoke the approval unless you still use the app that asked for it.",
+    "delegate": "<spender address>", "delegatedAmount": 1000 },
+  { "kind": "trap", "account": "...", "mint": "...", "symbol": "TRAPX", "detail": "The creator of $TRAPX can move or burn tokens straight out of your wallet (permanent delegate)." },
+  { "kind": "frozen", "account": "...", "mint": "...", "symbol": null, "detail": "Your this token is frozen: ..." },
+  { "kind": "spam", "account": "...", "mint": "...", "symbol": "CLAIM", "detail": "$CLAIM looks like a spam airdrop: its name advertises a website or a \"claim\". Don't visit it or sign anything it asks for; you can burn it and get the rent back." }
+]
+```
+
+- `tokens[].traps` (always present, `[]` when none): Token-2022 trap codes of the mint, from the
+  same rules as the token check: `PERMANENT_DELEGATE`, `NON_TRANSFERABLE`, `DEFAULT_FROZEN`,
+  `TRANSFER_FEE`, `TRANSFER_HOOK`. A permanent delegate on a known issuer / established token
+  (PYUSD, USDG...) is explained in the verdict and is **not** listed as a trap. A row with
+  `PERMANENT_DELEGATE` always has `level: "high"`. Computed for the priced (first 200) mainnet
+  mints; `[]` on devnet.
+- `tokens[].symbol` / `name`: when CoinGecko has no name, the on-mint Token-2022 metadata, then
+  Jupiter's public token list are used (previously `null`).
+- `threats` (always present, `[]` when none), one entry per finding (`symbol` may be null):
+  - `delegate`: any token account (also empty ones) with a `delegate` and a non-zero
+    `delegatedAmount`: an old approval that can still spend. Extra fields `delegate` (spender) and
+    `delegatedAmount` (token units). Fix: `POST /v1/reclaim/build` with `revoke: [account]` (or close
+    the account if it is empty).
+  - `trap`: a held token whose mint has a permanent delegate (same rule as `traps`).
+  - `frozen`: a held balance whose account is frozen.
+  - `spam`: a held token that is not CoinGecko-listed and whose name or ticker contains a domain
+    (`word.com|io|xyz|net|org|app|fun|site|gg|live|online|top|vip|club|pro|cc|link|me`), a URL,
+    `t.me/`, or the words claim / airdrop / visit / reward / voucher. Unpriced spam is also in
+    `dustAccounts`, so it can go through `burnAndClose` (the $2 burn guard still applies).
+
 ## 5. `POST /v1/reclaim/build`
 
 ```json
@@ -251,6 +333,86 @@ app to sign and send with Mobile Wallet Adapter (`signAndSendTransactions`):
 - Signatures are zero-filled placeholders; blockhashes expire after ~60-90 s, so build right
   before signing. Verified on mainnet with `simulateTransaction` (31 accounts → 2 txs, no errors).
 - `reclaimSol` = lamports of all closed accounts / 1e9 (before the ~0.00001 SOL fee per tx).
+
+### Revoking approvals (additive, 2026-12-09)
+
+```json
+{ "owner": "<wallet>", "cluster": "mainnet", "revoke": ["<token account with a delegate>", "..."] }
+```
+
+- Optional `revoke` (may be the only list, or combined with `close` / `burnAndClose`): adds an SPL
+  **Revoke** instruction (opcode 5; accounts: the token account, the owner as signer) per account,
+  SPL Token or Token-2022 to match the account. The account stays open (no rent returned).
+- Validated like `close`, skipped with a reason otherwise: `not owned by this wallet`,
+  `no delegate to revoke`, `account is frozen` (the token program refuses Revoke on frozen
+  accounts), `not a token account (or it no longer exists)`. An account that is also in `close` /
+  `burnAndClose` is skipped with `account is closed in this request, which also removes the
+  delegate`. Duplicates within `revoke` → 400 `duplicate_accounts`; the 100-account limit counts all lists.
+- Response adds `revoked` (number of Revoke instructions built). `count` = closed + burned + revoked;
+  `reclaimSol` counts closed accounts only.
+- `nothing_to_do` now means all of `close`, `burnAndClose` and `revoke` are empty.
+
+## 5b. `GET /v1/exit/{mint}?amount=<token amount>&usd=<usd size>`
+
+"Can I actually sell?" A Jupiter quote (public `lite-api.jup.ag/swap/v1/quote`, `slippageBps=300`)
+to sell the token for SOL, compared with CoinGecko's price. `amount` is in token units (`1000000`,
+`12.5`; at most the mint's decimals). Without `amount`, the size is `usd` (default `100`) worth at
+the CoinGecko price. Decimals come from the mint account (CoinGecko as fallback). Cached 30 s.
+
+```json
+{
+  "mint": "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
+  "inAmount": 1000000, "inAmountRaw": "100000000000", "inUsd": 1.89,
+  "outSol": 0.031240482, "outUsd": 1.88, "priceImpactPct": 0.34, "effectiveLossPct": 0.6,
+  "routeFound": true, "routeLabel": "Whirlpool", "routeLabels": ["Whirlpool"], "slippageBps": 300,
+  "updatedAt": "2026-12-09T11:00:00.000Z", "attribution": { "text": "Powered by CoinGecko API", "url": "..." }
+}
+```
+
+- `priceImpactPct`: Jupiter's price impact in percent (pool fees included), rounded to 0.01.
+- `inUsd` = amount × CoinGecko price; `outUsd` = `outSol` × CoinGecko SOL price;
+  `effectiveLossPct` = (inUsd − outUsd) / inUsd × 100 (can be slightly negative when prices lag).
+  Any of these is `null` when a price is missing.
+- No route (Jupiter `COULD_NOT_FIND_ANY_ROUTE` / `TOKEN_NOT_TRADABLE`): 200 with
+  `routeFound: false`, `outSol` / `outUsd` / `priceImpactPct` / `effectiveLossPct` / `routeLabel`
+  `null`, `routeLabels: []`.
+- Errors: 400 `invalid_mint` (bad base58, or wrapped SOL), 400 `invalid_amount` (not a positive
+  number, too many decimals, `usd` ≤ 0 or > 10,000,000), 400 `amount_required` (sizing by `usd` but
+  CoinGecko has no price: pass `amount`), 404 `token_not_found` (address is not a mint), 503
+  `upstream_busy` / 502 `upstream_error` / 504 `upstream_timeout` (Jupiter), 503 `rpc_unavailable`.
+
+## 5c. `GET /v1/search?q=<name or ticker>`
+
+Find Solana tokens by name or ticker (e.g. `bonk`, `$wif`). `q` is 2–40 characters (a leading `$` is
+ignored); a valid address is returned as the only result without any lookup. Up to 8 results.
+Cached 5 minutes. 400 `invalid_query` otherwise; 502 `upstream_error` only when both lookups fail.
+
+```json
+{
+  "query": "bonk",
+  "results": [
+    { "mint": "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", "name": "Bonk", "symbol": "BONK", "imageUrl": "https://coin-images.coingecko.com/coins/images/28600/large/bonk.jpg",
+      "listed": true, "marketCapRank": 158, "liquidityUsd": 640973, "priceUsd": 0.0000018844, "copycat": false },
+    { "mint": "BonkUg9t46HnxF4erZzmnB4Ae6oEcDS4V66zqUoUhwWY", "name": "Bonk", "symbol": "Bonk", "imageUrl": "https://assets.geckoterminal.com/gjek258d7z54n3ogiel2rrisb3d5",
+      "listed": false, "marketCapRank": null, "liquidityUsd": 1741100, "priceUsd": 0.0000065456, "copycat": true }
+  ],
+  "updatedAt": "2026-12-09T11:25:01.399Z",
+  "attribution": { "text": "Powered by CoinGecko API", "url": "..." }
+}
+```
+
+- Sources: CoinGecko `/search?query=q` (the first 4 coins, resolved to a Solana mint via
+  `/coins/{id}` `platforms.solana`, cached 1 h, skipped when the pool search already maps the coin
+  id to a mint; coins without a Solana mint are dropped) → `listed: true` with `marketCapRank`; and
+  CoinGecko on-chain `/onchain/search/pools?query=q&network=solana`: the non-SOL/USDC/USDT side of
+  each pool, one row per mint, `liquidityUsd` = sum of those pools' reserves, `priceUsd` from the
+  pool. On-chain matches are `listed: true` only when GeckoTerminal ties them to a CoinGecko coin id
+  (then `marketCapRank` is null), otherwise `listed: false`.
+- Order: listed first (by `marketCapRank`, unranked after, then by liquidity), then unlisted by
+  `liquidityUsd`. Every field is always present (`null` when unknown).
+- `copycat: true` = the result's symbol equals (case-insensitive) a better-ranked listed result's
+  symbol but its mint differs: show it as "not the real $SYM". Pool reserves of copycats can be
+  inflated by their own price, so prefer the token check's verdict over this `liquidityUsd`.
 
 ## 6. `POST /v1/send?cluster=` and `GET /v1/tx/{signature}?cluster=`
 
@@ -305,7 +467,7 @@ present can add one reason; missing data adds nothing. Points add up to `riskSco
 
 | Level | Rule |
 | --- | --- |
-| `high` | honeypot, or ≥ 2 red flags, or riskScore ≥ 60 |
+| `high` | honeypot, or a permanent delegate (not established), or ≥ 2 red flags, or riskScore ≥ 60 |
 | `unknown` | no trading pool / price (checked after honeypot) |
 | `caution` | 1 red flag, or riskScore ≥ 25 |
 | `low` | otherwise. Headline says "Lower risk", never "safe" |
@@ -325,6 +487,17 @@ issuer or ≥ 50,000 holders.
 | MINT_AUTHORITY | bad | mint authority live | +30 | The creator can still mint new tokens, which can dilute your holding to zero. |
 | MINT_AUTHORITY | warn | … and established | +6 | The issuer keeps the power to create new tokens, which is normal for stablecoins and staking tokens but means supply is not fixed. |
 | MINT_REVOKED | good | mint authority revoked | 0 | Nobody can create new tokens, so your share cannot be diluted by surprise minting. |
+| PERMANENT_DELEGATE | bad | Token-2022 permanent delegate set (level → at least high) | +60 | This token has a permanent delegate: its creator can move or burn tokens straight out of any holder's wallet. |
+| PERMANENT_DELEGATE | warn | … and established (e.g. PYUSD) | +6 | The issuer keeps a permanent delegate that can move or burn tokens in any holder's wallet, which regulated issuers keep for legal recovery. |
+| NON_TRANSFERABLE | bad | Token-2022 non-transferable mint | +40 | The token is marked non-transferable on chain, so once you hold it you cannot send or sell it. |
+| DEFAULT_FROZEN | bad | Token-2022 default account state = frozen | +30 | Every new holder's tokens start frozen until the creator unfreezes them, so you may be unable to sell what you buy. |
+| TRANSFER_FEE | warn | Token-2022 transfer fee > 0 and ≤ 5% (title "Every transfer costs X%") | +10 | The token takes a 3% fee on every transfer, including when you buy and sell, and the creator can change it. |
+| TRANSFER_FEE | bad | transfer fee > 5% (detail mentions the cap if any) | +30 | The token takes a 10% fee on every transfer (capped at 2.5k tokens per transfer), including when you buy and sell, and the creator can change it. |
+| TRANSFER_HOOK | warn | Token-2022 transfer hook with a program set | +12 | Every transfer runs the creator's own program, which can block or tax sells. |
+| METADATA_MUTABLE | warn | on-mint TokenMetadata update authority live, not established | +4 | The creator can still change the token name, ticker and logo, a trick used to impersonate other tokens. |
+| IMPOSTOR | bad | not CoinGecko-listed, and a listed Solana coin has the same symbol but another mint (title "Not the real $SYM") | +35 | CoinGecko lists a different $BONK on Solana (Bonk). This one is a separate token that copies its ticker. |
+| NO_EXIT_ROUTE | bad | Jupiter finds no route to sell $100 for SOL (`/v1/token` only, quote within 2.5 s; skipped while the market is < 1 h old, Jupiter indexes new launchpad tokens with a few minutes lag) | +40 | Jupiter found no route to sell this token for SOL. |
+| EXIT_PRICE_IMPACT | warn | $100 sell has > 10% price impact (title "Selling $100 moves the price X%") | +10 | Jupiter's best route to sell $100 of this token for SOL has a 18% price impact, so you would get much less than the market price. |
 | FREEZE_AUTHORITY | bad | freeze authority live | +30 | The creator can freeze your tokens at any time so you can no longer sell or move them. |
 | FREEZE_AUTHORITY | warn | … and established | +6 | The issuer can freeze any holder's tokens, which regulated stablecoins keep for legal reasons. |
 | FREEZE_REVOKED | good | freeze authority revoked | 0 | Nobody has the power to freeze your tokens in your wallet. |
