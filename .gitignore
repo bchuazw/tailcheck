@@ -28,3 +28,4 @@ tools/video/out/
 !.dev.vars.example
 .env*
 !.env.example
+__pycache__/

@@ -14,15 +14,15 @@ narr = json.load(open(os.path.join(OUT, 'narration.json')))
 
 # Per beat: list of (clip, start, end) segments and a speed factor (>1 = faster).
 SEG = {
-    'b01-hook': ([('b01-hook', 2.0, 16.0)], 1.3),
-    'b02-verdict': ([('b02-verdict', 0.5, 11.2)], 1.0),
-    'b03-fair': ([('b03-fair', 0.5, 11.1)], 1.0),
-    'b04-scan': ([('b04-scan', 1.0, 16.4)], 1.25),
-    'b05-share': ([('b05-share', 0.5, 5.9)], 1.0),
-    'b06-radar': ([('b06-radar', 2.0, 13.8)], 1.5),
-    'b07-watch': ([('b07-watch', 1.5, 9.5), ('b07-watch', 10.5, 14.5), ('b07-watch', 15.0, 17.5), ('b07-watch', 23.0, 29.0)], 1.3),
-    'b08-wallet': ([('b08-wallet', 1.0, 15.7)], 1.6),
-    'b09-reclaim': ([('b09a-connect', 1.0, 11.5), ('b09b-reclaim', 1.0, 26.8), ('b09c-done', 0.0, 4.0)], 2.0),
+    'v01-hook': ([('v01-hook', 2.0, 16.0)], 1.3),
+    'v02-verdict': ([('v02-verdict', 0.5, 15.1)], 1.0),
+    'v03-copycat': ([('v03-copycat', 4.5, 13.5), ('v03-copycat', 14.0, 18.0)], 1.0),
+    'v04-exit': ([('v04-exit', 0.5, 10.5)], 1.05),
+    'v05-scan': ([('v05-scan', 5.5, 7.0), ('v05-scan', 10.5, 17.9)], 1.38),
+    'v06-radar': ([('v06-radar', 0.5, 10.5)], 1.35),
+    'v07-watch': ([('v07-watch', 0.5, 4.5), ('v07-watch', 5.5, 10.0), ('v07-watch', 15.5, 18.5), ('v07-watch', 19.5, 25.5)], 1.6),
+    'v08-beginner': ([('v08-beginner', 3.0, 7.5), ('v08-beginner', 18.0, 28.5)], 1.4),
+    'v09-wallet': ([('b09a-connect', 3.5, 11.7), ('b09b-reclaim', 2.0, 7.0), ('b09b-reclaim', 19.5, 26.0), ('b09c-done', 0.5, 4.5)], 1.6),
 }
 
 
@@ -100,7 +100,7 @@ def beat_video(beat_id, n):
              '-map', '[v]', '-map', '[a]', '-r', str(FPS), '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18',
              '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2', out])
     else:
-        dur = vlen + (2.2 if beat_id == 'b11-close' else 1.0)
+        dur = vlen + (2.2 if beat_id == 'v11-close' else 1.0)
         run(['-loop', '1', '-i', bg, '-i', voice,
              '-filter_complex', f'[0:v]trim=0:{dur:.2f},setpts=PTS-STARTPTS,format=yuv420p[v];[1:a]adelay=300|300,apad,atrim=0:{dur:.2f}[a]',
              '-map', '[v]', '-map', '[a]', '-r', str(FPS), '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18',

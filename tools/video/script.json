@@ -1,69 +1,69 @@
 {
  "beats": [
   {
-   "id": "b01-hook",
-   "title": "Check before you buy",
-   "caption": "Thousands of new Solana tokens launch every day.\nMost are gone within days.",
-   "narration": "Thousands of new tokens launch on Solana every day, and most are gone within days. On your phone, all you usually get is a link in a group chat. Tailcheck checks it before you buy."
+   "id": "v01-hook",
+   "title": "The safety check in your share sheet",
+   "caption": "Thousands of new Solana tokens launch every day.\nMost lose almost everything; some copy famous coins.",
+   "narration": "Thousands of new tokens launch on Solana every day. Most lose almost everything, and some are built to copy famous coins. Tailcheck is the safety check in your phone's share sheet."
   },
   {
-   "id": "b02-verdict",
-   "title": "A verdict in plain language",
-   "caption": "Share any link to Tailcheck.\nCoinGecko on-chain data, explained.",
-   "narration": "Share the link to Tailcheck, and in seconds you get a plain-language verdict built from CoinGecko's on-chain data. Almost no liquidity. Minutes old. A fresh launchpad token. High risk, and the phone buzzes to warn you."
+   "id": "v02-verdict",
+   "title": "A verdict in plain English",
+   "caption": "CoinGecko on-chain data, every reason explained.\nTap ? for any word you don't know.",
+   "narration": "Share any link to Tailcheck, and in seconds you get a plain English verdict from CoinGecko's on-chain data. Almost no liquidity, minutes old, a fresh launchpad token. Every reason shows its points, and a question mark explains any word you don't know."
   },
   {
-   "id": "b03-fair",
-   "title": "Fair to real projects",
-   "caption": "Seeker's SKR keeps mint authority for emissions:\nexplained as a note, not a red flag.",
-   "narration": "It is fair to real projects too. Seeker's own token keeps its mint authority for planned emissions, so Tailcheck explains it as a note instead of a red flag, next to the chart, liquidity and holder data."
+   "id": "v03-copycat",
+   "title": "Copycats, caught",
+   "caption": "Type a name: copycats are flagged before you open them.\n'Not the real BONK', trading hidden, one tap to the real one.",
+   "narration": "Type a name, and Tailcheck flags copycats before you even open them. This one copies BONK. Tailcheck says it is not the real BONK, hides trading, and takes you to the real one that CoinGecko lists."
   },
   {
-   "id": "b04-scan",
+   "id": "v04-exit",
+   "title": "Can you get your money out?",
+   "caption": "A live sell quote from Jupiter:\nwhat $100 really returns, and a red flag if you can't sell.",
+   "narration": "Can you actually get your money out? A live quote shows what selling a hundred dollars returns, and Tailcheck raises a red flag when there is no way to sell."
+  },
+  {
+   "id": "v05-scan",
    "title": "Scan, paste, share, select",
    "caption": "Camera QR, QR from a screenshot, paste,\nshare sheet or text selection.",
-   "narration": "Scan a QR code with the camera or from a screenshot, paste an address, or select any text and tap Check with Tailcheck. It understands pump fun, DexScreener, Birdeye, Jupiter and Solana Pay links."
+   "narration": "Scan a QR code with the camera or from a screenshot, paste an address, or select text in any app and check it in place."
   },
   {
-   "id": "b05-share",
-   "title": "Share the red flags",
-   "caption": "Verdict cards for your group chat.",
-   "narration": "One tap turns the verdict into an image, so your group chat sees the red flags too."
-  },
-  {
-   "id": "b06-radar",
+   "id": "v06-radar",
    "title": "Radar",
-   "caption": "Trending and brand-new pools,\nalready risk-checked.",
-   "narration": "Radar shows what is moving on Solana right now. Trending and brand-new pools, already risk-checked, with the high-risk ones hidden."
+   "caption": "Trending and just-launched tokens,\nalready risk-checked.",
+   "narration": "Radar shows what is moving on Solana right now, already risk-checked, with the high-risk ones hidden. Most new launches are."
   },
   {
-   "id": "b07-watch",
+   "id": "v07-watch",
    "title": "Alerts in your pocket",
-   "caption": "Price swings, liquidity pulls, minting back on.\nWidget and Quick Settings tile.",
-   "narration": "Watch a token, and Tailcheck checks it every fifteen minutes in the background. You get a push alert when the price swings, liquidity is pulled, or minting turns back on. There is a home screen widget, and a Quick Settings tile to scan from anywhere."
+   "caption": "Price swings, money pulled out, printing turned back on.\nWidget and quick-settings button.",
+   "narration": "Watch a token, and Tailcheck checks it every fifteen minutes in the background. You get a push alert when the price swings, the money behind it is pulled, or printing turns back on, plus a home screen widget and a quick settings button."
   },
   {
-   "id": "b08-wallet",
-   "title": "Any wallet, risk-checked",
-   "caption": "Paste any address (shown: a public wallet, read-only).\nEvery holding gets a verdict.",
-   "narration": "Paste any wallet address, or connect your own, and Tailcheck rates everything it holds, flagging the risky tokens to watch."
+   "id": "v08-beginner",
+   "title": "Built for beginners",
+   "caption": "A 2-minute safety guide, 3 simple rules,\nand a plain-English answer to 'what does this mean?'",
+   "narration": "New to crypto? A two minute guide and three simple rules cover the traps that catch most beginners: copycats, coins you can't sell, and never sharing your recovery phrase."
   },
   {
-   "id": "b09-reclaim",
-   "title": "Sign in, then reclaim SOL",
-   "caption": "Sign In With Solana: one free signature.\nEmpty token accounts return their rent in one approval.",
-   "narration": "Connect with Sign In With Solana. One free signature, no transaction. Tailcheck then finds empty token accounts, each locking about two thousandths of a SOL, and one approval in your wallet sends it back."
+   "id": "v09-wallet",
+   "title": "Sign in, then clean up",
+   "caption": "Sign In With Solana: one free signature.\nEmpty token accounts return their deposits in one approval.",
+   "narration": "Connect with Sign In With Solana, one free signature. Tailcheck sweeps your wallet for risky tokens, forgotten approvals and spam, and one approval returns the SOL held in empty token accounts. This is a real devnet transaction."
   },
   {
-   "id": "b10-built",
+   "id": "v10-built",
    "title": "How it's built",
-   "caption": "Kotlin + Jetpack Compose · Seeker Connect (MWA)\nCloudflare proxy: no API key in the APK\nCoinGecko on-chain API · 64 backend tests\nVerified on devnet: real clean-up transaction",
-   "narration": "Under the hood, it is a native Kotlin app on Seeker Connect and Mobile Wallet Adapter, with a small proxy so the CoinGecko key never ships in the app. Sixty-four tests keep the verdicts honest, and the clean-up you just saw is a real devnet transaction."
+   "caption": "Kotlin + Jetpack Compose · Seeker Connect (MWA)\nCloudflare proxy: no API key in the APK\nCoinGecko on-chain API · 97 backend tests\nTested with first-time crypto users",
+   "narration": "Under the hood, it is a native Kotlin app on Seeker Connect and Mobile Wallet Adapter, with a small proxy so the CoinGecko key never ships in the app. Ninety-seven tests keep the verdicts honest, and it was tested with people who had never used crypto."
   },
   {
-   "id": "b11-close",
+   "id": "v11-close",
    "title": "Tailcheck",
-   "caption": "Know what you're buying.\ngithub.com/bchuazw/tailcheck",
+   "caption": "Know what you're buying.\ntailcheck.pages.dev",
    "narration": "Tailcheck. Know what you're buying."
   }
  ]

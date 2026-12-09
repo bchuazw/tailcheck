@@ -72,8 +72,8 @@ def wait(s):
 
 def home_app(tab=None):
     """Bring the app to the front on a tab, from a clean in-app state."""
-    adb('shell', 'am', 'start', '-n', 'com.tailcheck/.MainActivity')
-    wait(2)
+    adb('shell', 'am', 'start', '-n', 'com.tailcheck/.MainActivity', '-f', '0x10008000')  # NEW_TASK | CLEAR_TASK
+    wait(3)
     for _ in range(3):  # back out of any detail screen
         if find('^(Check|Radar|Watchlist|Wallet)$', 1):
             break
@@ -141,7 +141,7 @@ def b05():  # share card
 def b06():  # radar
     home_app('Radar')
     with Rec('b06-radar'):
-        wait(4); swipe(1700, 1200); wait(1.5); tap('^New pools$'); wait(4)
+        wait(4); swipe(1700, 1200); wait(1.5); tap('^(New pools|Just launched)$'); wait(4)
 
 
 def b07():  # watchlist -> test alert -> widget -> quick settings tile -> scanner
@@ -169,12 +169,66 @@ def b09b():  # devnet: clean up -> approve -> done
     home_app('Wallet')
     tap('^Refresh$', 2); wait(6)
     with Rec('b09b-reclaim'):
-        wait(1.5); tap('^Clean up$'); wait(2.5); tap(r'^\$TEST$', 2); wait(1.5); tap('^Reclaim ~'); wait(5)
+        wait(1.5); tap('^Clean up$'); wait(2.5); swipe(1500, 1000, 700); wait(1.2); tap(r'^\$TEST$', 2); wait(1.5); tap('^Reclaim ~'); wait(5)
         tap('^AUTHORIZE$'); wait(3); tap('SEND TRANSACTION TO CLUSTER'); wait(12)
 
 
 SCENES = {'b01': b01, 'b02': b02, 'b03': b03, 'b04': b04, 'b05': b05, 'b06': b06, 'b07': b07, 'b08': b08,
           'b09a': b09a, 'b09b': b09b}
+
+
+def v01():
+    b01()
+    os.replace(os.path.join(OUT, 'b01-hook.mp4'), os.path.join(OUT, 'v01-hook.mp4'))
+
+
+def v02():  # verdict scroll, then explain a word
+    with Rec('v02-verdict'):
+        wait(3.5); swipe(1600, 1100); wait(3); tap('Explain', 2); wait(4); key(4); wait(1.5)
+
+
+def v03():  # search a name -> copycat -> check the real one
+    home_app('Check')
+    with Rec('v03-copycat'):
+        wait(1); tap('Paste an address or link'); text('bonk'); wait(5); key(4); wait(1)
+        tap('Copycat'); wait(8); tap('Check the real one'); wait(8)
+
+
+def v04():  # exit check on the real BONK
+    link('tailcheck://token/DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263'); wait(8)
+    with Rec('v04-exit'):
+        wait(1.5); swipe(1800, 900, 1100); wait(1.5); swipe(1600, 1100); wait(1.5); tap('^Details'); wait(4)
+
+
+def v05():
+    b04()
+    os.replace(os.path.join(OUT, 'b04-scan.mp4'), os.path.join(OUT, 'v05-scan.mp4'))
+
+
+def v06():
+    b06()
+    os.replace(os.path.join(OUT, 'b06-radar.mp4'), os.path.join(OUT, 'v06-radar.mp4'))
+
+
+def v07():
+    b07()
+    os.replace(os.path.join(OUT, 'b07-watch.mp4'), os.path.join(OUT, 'v07-watch.mp4'))
+
+
+def v08():  # 3 rules card + the 2-minute guide
+    home_app('Check')
+    with Rec('v08-beginner'):
+        wait(1.5); swipe(1500, 1100); wait(1)
+        if not find('Check the exact address', 1):
+            tap('3 rules to avoid scams', 2)
+        wait(4.5); swipe(700, 1600); wait(1)
+        tap('Help and info', 2); wait(1.5); tap('Crypto safety basics', 2)
+        wait(3)
+        adb('shell', 'input', 'swipe', '900', '1100', '150', '1100', '300'); wait(2.5)
+        adb('shell', 'input', 'swipe', '900', '1100', '150', '1100', '300'); wait(2.5)
+
+
+SCENES.update({'v01': v01, 'v02': v02, 'v03': v03, 'v04': v04, 'v05': v05, 'v06': v06, 'v07': v07, 'v08': v08})
 
 if __name__ == '__main__':
     for s in sys.argv[1:]:
