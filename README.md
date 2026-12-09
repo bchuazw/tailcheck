@@ -8,7 +8,7 @@ Built for **Long Tail: a CoinGecko API hackathon on Solana** (Superteam Earn), S
 |---|---|---|---|
 | ![Check](docs/screens/01-check.png) | ![High risk](docs/screens/02-high-risk.png) | ![Radar](docs/screens/04-radar.png) | ![Watchlist](docs/screens/05-watchlist.png) |
 
-**Download the APK:** [tailcheck.apk (latest release)](https://github.com/bchuazw/tailcheck/releases/latest/download/tailcheck.apk) · **Demo video:** see the submission · **API:** `https://tailcheck-api.brian-aa8.workers.dev`
+**Download the APK:** [tailcheck.apk (latest release)](https://github.com/bchuazw/tailcheck/releases/latest/download/tailcheck.apk) · **Demo video (2 min):** [youtu.be/doSIhbweW2I](https://youtu.be/doSIhbweW2I) · **API:** `https://tailcheck-api.brian-aa8.workers.dev`
 
 ---
 
@@ -43,7 +43,7 @@ Thresholds are set per token, and a test alert confirms notifications work. A **
 - **Reclaim SOL:** most Solana wallets have dozens of empty or worthless token accounts, each holding about 0.002 SOL of rent. Tailcheck finds them, builds the close (and optionally burn-and-close) transactions, and you approve them in your wallet. Nothing is burned without an explicit tick, and the backend refuses to burn NFTs, Seeker Genesis Tokens or anything worth $2 or more.
 - **Seeker Genesis Token detection:** wallets holding a Seeker Genesis Token get a "Seeker verified" badge once they sign in.
 - **Look up any wallet** read-only, without connecting.
-- A **Devnet (test)** switch lets you try the full clean-up flow with test tokens.
+- A **devnet test mode** (bottom of the Wallet tab) runs the full clean-up with test tokens. The demo video shows a real devnet clean-up: 5 accounts closed, the rent returned to the wallet. Public devnet RPCs block cloud servers, so in this mode the phone reads devnet itself and sends a snapshot; the proxy only builds the transaction.
 
 **5. Built for the phone**
 - Long-press shortcuts on the app icon: *Scan QR*, *Paste & check*, *Watchlist*.
@@ -103,7 +103,7 @@ Seeker / Android phone                         Cloudflare Worker (backend/)     
 ./gradlew testDebugUnitTest             # address extraction + alert rules
 
 # Backend
-cd backend && npm install && npm test   # 50 tests: verdict engine + routes
+cd backend && npm install && npm test   # 64 tests: verdict engine, routes, burn safety, SIWS verification
 npx wrangler secret put COINGECKO_API_KEY
 npx wrangler deploy
 ```
