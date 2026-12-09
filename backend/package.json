@@ -1,0 +1,27 @@
+{
+  "name": "tailcheck-api",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "test": "node --import tsx --test \"test/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit",
+    "devnet-demo": "tsx scripts/devnet-demo-wallet.ts"
+  },
+  "dependencies": {
+    "@solana-mobile/skr-genesis-token": "^1.0.1",
+    "@solana-program/token": "^0.18.0",
+    "@solana-program/token-2022": "^0.20.2",
+    "@solana/kit": "^8.6.0"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261207.1",
+    "@solana/spl-token": "^0.4.15",
+    "@solana/web3.js": "^1.99.0",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "wrangler": "^4.172.1"
+  }
+}

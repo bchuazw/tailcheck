@@ -19,3 +19,13 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# kotlinx.serialization
+-keepattributes *Annotation*, InnerClasses
+-dontnote kotlinx.serialization.**
+-keepclassmembers class com.tailcheck.data.** { *** Companion; }
+-keepclasseswithmembers class com.tailcheck.data.** { kotlinx.serialization.KSerializer serializer(...); }
+-keep,includedescriptorclasses class com.tailcheck.data.**$$serializer { *; }
+# Seeker Connect / MWA
+-keep class com.solanamobile.** { *; }
+-dontwarn com.google.errorprone.annotations.**

@@ -1,0 +1,145 @@
+// GET /v1/token/{mint}: full token check with verdict and 1-day chart.
+
+import { cached, store } from '../cache';
+import { cg, Json } from '../coingecko';
+import { attribution, Env, HttpError, num, round } from '../http';
+import { chartPoints, holdersChange, parseInfo, parseTokenMarket } from '../market';
+import { getMultipleAccounts } from '../rpc';
+import { assess, Verdict } from '../verdict';
+
+export const verdictKey = (mint: string) => `verdict:${mint}`;
+
+/** Fallback when CoinGecko has no authority info: read the mint account on chain. */
+async function onchainAuthorities(env: Env, mint: string): Promise<{ mintAuthority: boolean | null; freezeAuthority: boolean | null }> {
+  try {
+    const [acc] = await getMultipleAccounts(env, 'mainnet', [mint], 'jsonParsed');
+    const info = acc?.data?.parsed?.type === 'mint' ? acc.data.parsed.info : null;
+    if (!info) return { mintAuthority: null, freezeAuthority: null };
+    return { mintAuthority: info.mintAuthority != null, freezeAuthority: info.freezeAuthority != null };
+  } catch {
+    return { mintAuthority: null, freezeAuthority: null };
+  }
+}
+
+export async function buildToken(env: Env, mint: string, ctx?: ExecutionContext): Promise<Json> {
+  const [tok, infoRaw, hc, simple] = await Promise.all([
+    cg.tokenWithPools(env, mint, ctx),
+    cg.tokenInfo(env, mint, ctx).catch(() => null),
+    cg.holdersChart(env, mint, ctx).catch(() => null),
+    cg.simplePrice(env, [mint], ctx).catch(() => null),
+  ]);
+  if (!tok?.data && !infoRaw?.data) {
+    throw new HttpError(404, 'token_not_found', 'CoinGecko has no data for this token on Solana.');
+  }
+
+  const now = Date.now();
+  const m = tok?.data ? parseTokenMarket(tok.data, tok.included, now) : null;
+  const info = parseInfo(infoRaw);
+  const pool = m?.mainPool ?? null;
+  const hasMarket = !!m && (m.priceUsd !== null || (m.pools.length > 0 && (m.liquidityUsd ?? 0) > 0));
+
+  let mintAuthority = info?.mintAuthority ?? null;
+  let freezeAuthority = info?.freezeAuthority ?? null;
+  if (mintAuthority === null || freezeAuthority === null) {
+    const oc = await onchainAuthorities(env, mint);
+    mintAuthority ??= oc.mintAuthority;
+    freezeAuthority ??= oc.freezeAuthority;
+  }
+
+  const sAttr = simple?.data?.attributes;
+  const change24hPct = num(sAttr?.h24_price_change_percentage?.[mint]) ?? pool?.change24hPct ?? null;
+
+  // 1-day chart from the main pool; if that pool is too young/quiet for a useful chart, try the
+  // next most-traded pool (at most one extra call).
+  let chart: [number, number][] = [];
+  const chartPools = m ? [pool, ...m.pools.filter((p) => p !== pool).sort((x, y) => (y.volume24hUsd ?? 0) - (x.volume24hUsd ?? 0))].filter(Boolean).slice(0, 2) : [];
+  for (const cp of chartPools) {
+    try {
+      const pts = chartPoints(await cg.ohlcv1d(env, cp!.address, mint, ctx));
+      if (pts.length > chart.length) chart = pts;
+    } catch {
+      /* keep what we have */
+    }
+    if (chart.length >= 24) break;
+  }
+
+  const holdersChange7d = holdersChange(hc);
+  const coingeckoCoinId = m?.coingeckoCoinId ?? info?.coingeckoCoinId ?? null;
+
+  const verdict: Verdict = assess({
+    mint,
+    hasMarket,
+    priceUsd: m?.priceUsd,
+    fdvUsd: m?.fdvUsd,
+    liquidityUsd: m?.liquidityUsd,
+    volume24hUsd: m?.volume24hUsd,
+    change24hPct,
+    marketAgeHours: m?.marketAgeHours,
+    trades24h: pool?.trades24h ?? null,
+    holdersCount: info?.holdersCount,
+    top10Pct: info?.top10Pct,
+    holdersChange7dPct: holdersChange7d,
+    mintAuthority,
+    freezeAuthority,
+    honeypot: info?.honeypot ?? 'unknown',
+    devHoldingPct: info?.devHoldingPct,
+    gtScore: info?.gtScore,
+    gtVerified: info?.gtVerified,
+    coingeckoCoinId,
+  });
+
+  return {
+    mint,
+    name: m?.name ?? info?.name ?? null,
+    symbol: m?.symbol ?? info?.symbol ?? null,
+    imageUrl: info?.imageUrl ?? m?.imageUrl ?? null,
+    priceUsd: m?.priceUsd ?? null,
+    change24hPct: round(change24hPct, 4),
+    fdvUsd: round(m?.fdvUsd ?? null),
+    marketCapUsd: round(m?.marketCapUsd ?? null),
+    liquidityUsd: round(m?.liquidityUsd ?? null),
+    volume24hUsd: round(m?.volume24hUsd ?? null),
+    pool: pool
+      ? { address: pool.address, dex: pool.dex, createdAt: pool.createdAt, ageHours: pool.ageHours === null ? null : Math.round(pool.ageHours * 10) / 10 }
+      : null,
+    trades24h: pool?.trades24h ?? null,
+    holders: info && (info.holdersCount !== null || info.top10Pct !== null || holdersChange7d !== null)
+      ? { count: info.holdersCount, top10Pct: round(info.top10Pct, 4), change7dPct: holdersChange7d }
+      : null,
+    mintAuthority,
+    freezeAuthority,
+    honeypot: info?.honeypot ?? 'unknown',
+    devHoldingPct: info?.devHoldingPct ?? null,
+    gtScore: info?.gtScore === null || info?.gtScore === undefined ? null : Math.round(info.gtScore * 10) / 10,
+    gtVerified: info?.gtVerified ?? null,
+    coingeckoCoinId,
+    links: info?.links ?? { website: null, twitter: null, telegram: null },
+    verdict,
+    chart: { range: '1d', points: chart },
+    updatedAt: new Date(now).toISOString(),
+    attribution: attribution(env),
+  };
+}
+
+const NOT_FOUND = { notFound: true };
+
+export async function getToken(env: Env, mint: string, ctx?: ExecutionContext): Promise<Json> {
+  const body = await cached(
+    `resp:token:${mint}`,
+    60,
+    async () => {
+      try {
+        const b = await buildToken(env, mint, ctx);
+        // Share the full verdict with the cheap routes (watch / wallet / radar) for 5 minutes.
+        store(verdictKey(mint), b.verdict, 300, ctx);
+        return b;
+      } catch (e) {
+        if (e instanceof HttpError && e.status === 404) return NOT_FOUND; // negative-cache unknown mints
+        throw e;
+      }
+    },
+    ctx,
+  );
+  if (body?.notFound) throw new HttpError(404, 'token_not_found', 'CoinGecko has no data for this token on Solana.');
+  return body;
+}

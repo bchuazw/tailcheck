@@ -11,6 +11,7 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -64,8 +65,9 @@ fun ScanScreen(onFound: (String) -> Unit, onBack: () -> Unit) {
     LaunchedEffect(Unit) { if (!granted) launcher.launch(Manifest.permission.CAMERA) }
     var lastMiss by remember { mutableStateOf<String?>(null) }
 
-    Scaffold(topBar = {
+    Scaffold(contentWindowInsets = WindowInsets(0), topBar = {
         TopAppBar(
+                windowInsets = WindowInsets(0),
             title = { Text("Scan a token QR") },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
         )

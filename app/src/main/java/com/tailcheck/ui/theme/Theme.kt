@@ -5,6 +5,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
 
 private val Dark = darkColorScheme(
     primary = Mint,
@@ -12,6 +13,8 @@ private val Dark = darkColorScheme(
     primaryContainer = MintDeep,
     onPrimaryContainer = TextHi,
     secondary = Mint,
+    secondaryContainer = MintDeep,
+    onSecondaryContainer = TextHi,
     background = Ink,
     onBackground = TextHi,
     surface = Panel,
@@ -33,6 +36,8 @@ private val Light = lightColorScheme(
     primaryContainer = Mint,
     onPrimaryContainer = Ink,
     secondary = MintDeep,
+    secondaryContainer = Color(0xFFCDF5E4),
+    onSecondaryContainer = Ink,
     background = LightBg,
     onBackground = LightText,
     surface = LightPanel,

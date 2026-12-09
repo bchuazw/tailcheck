@@ -1,0 +1,10 @@
+node_modules/
+.dev.vars
+.dev.vars.*
+.wrangler/
+dist/
+*.keypair.json
+*-keypair.json
+scripts/.keys/
+.env
+*.env

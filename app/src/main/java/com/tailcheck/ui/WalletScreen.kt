@@ -29,6 +29,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -82,10 +86,14 @@ fun WalletScreen(onOpen: (String) -> Unit) {
     var reload by remember { mutableIntStateOf(0) }
     var showCleanup by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<Pair<String, List<String>>?>(null) }
+    var lookup by remember { mutableStateOf<String?>(null) }
+    var lookupInput by remember { mutableStateOf("") }
+    val shown = address ?: lookup
 
     LaunchedEffect(cluster) { app.wallet.useCluster(cluster); app.wallet.restore() }
-    LaunchedEffect(address, cluster, reload) {
-        val a = address ?: run { report = null; return@LaunchedEffect }
+    LaunchedEffect(shown, cluster, reload) {
+        val a = shown ?: run { report = null; return@LaunchedEffect }
+        report = null
         error = null
         runCatching { Api.wallet(a, cluster) }.onSuccess { report = it }.onFailure { error = it.message }
     }
@@ -98,9 +106,9 @@ fun WalletScreen(onOpen: (String) -> Unit) {
                     Text("Wallet", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                     Caption("See what's risky in your wallet and reclaim SOL locked in empty or worthless token accounts.")
                 }
-                if (address != null) {
+                if (shown != null) {
                     IconButton(onClick = { reload++ }) { Icon(Icons.Filled.Refresh, "Refresh") }
-                    IconButton(onClick = { scope.launch { app.wallet.disconnect() } }) { Icon(Icons.Filled.Logout, "Disconnect") }
+                    IconButton(onClick = { lookup = null; scope.launch { app.wallet.disconnect() } }) { Icon(Icons.Filled.Logout, "Disconnect") }
                 }
             }
             Spacer(Modifier.height(10.dp))
@@ -111,7 +119,7 @@ fun WalletScreen(onOpen: (String) -> Unit) {
                 }
             }
         }
-        if (address == null) {
+        if (shown == null) {
             item {
                 SectionCard {
                     Text("Connect your wallet", fontWeight = FontWeight.SemiBold)
@@ -126,13 +134,32 @@ fun WalletScreen(onOpen: (String) -> Unit) {
                     }, enabled = !busy)
                 }
             }
+            item {
+                SectionCard {
+                    Text("Or look up any wallet", fontWeight = FontWeight.SemiBold)
+                    Caption("Read-only: see the risk breakdown of any Solana address. Cleaning up needs a connected wallet.")
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = lookupInput, onValueChange = { lookupInput = it }, singleLine = true,
+                        modifier = Modifier.fillMaxWidth(), placeholder = { Text("Wallet address") },
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = {
+                            Extract.mint(lookupInput)?.let { lookup = it } ?: toast(ctx, "That isn't a Solana address.")
+                        }),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(onClick = {
+                        Extract.mint(lookupInput)?.let { lookup = it } ?: toast(ctx, "That isn't a Solana address.")
+                    }) { Text("Look up") }
+                }
+            }
         } else {
             val r = report
             item {
                 SectionCard {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text(Extract.short(address!!), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text((if (address == null) "Viewing " else "") + Extract.short(shown!!), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(Fmt.usd(r?.totalUsd), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                             Caption("${Fmt.sol(r?.sol)} · ${r?.tokens?.size ?: 0} tokens")
                         }
@@ -163,7 +190,7 @@ fun WalletScreen(onOpen: (String) -> Unit) {
                 r == null -> item { Loading("Reading your wallet…", Modifier.height(200.dp)) }
                 else -> {
                     val reclaimable = r.emptyAccounts.size + r.dustAccounts.size
-                    if (reclaimable > 0) item {
+                    if (reclaimable > 0 && address != null && address == r.owner) item {
                         SectionCard(Modifier.clickable { showCleanup = true }) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Filled.CleaningServices, null, tint = MaterialTheme.colorScheme.primary)
@@ -183,7 +210,7 @@ fun WalletScreen(onOpen: (String) -> Unit) {
                                 Icon(Icons.Filled.AutoAwesome, null, tint = RiskHigh)
                                 Spacer(Modifier.width(12.dp))
                                 Column(Modifier.weight(1f)) {
-                                    Text("${risky.size} high-risk ${if (risky.size == 1) "token" else "tokens"} in your wallet", fontWeight = FontWeight.SemiBold)
+                                    Text("${risky.size} high-risk ${if (risky.size == 1) "token" else "tokens"} in ${if (address == null) "this" else "your"} wallet", fontWeight = FontWeight.SemiBold)
                                     Caption("Watch them to get alerts if liquidity is pulled or minting turns back on.")
                                 }
                                 OutlinedButton(onClick = {

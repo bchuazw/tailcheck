@@ -1,0 +1,118 @@
+// Shared "lite" data for many mints at once (watch list, wallet): 1 CoinGecko multi call per 50
+// mints, 1 simple-price call per 100 mints, 1 RPC getMultipleAccounts per 100 mints for authorities.
+// The level reuses a cached full verdict when one exists, otherwise runs the same engine on the
+// subset of inputs available in bulk.
+
+import { peek } from '../cache';
+import { cg, Json } from '../coingecko';
+import { Env, num } from '../http';
+import { parseTokenMarket, TokenMarket } from '../market';
+import { Cluster, getMultipleAccounts } from '../rpc';
+import { assess, Level, Verdict } from '../verdict';
+import { verdictKey } from './token';
+
+export interface LiteToken {
+  mint: string;
+  market: TokenMarket | null;
+  priceUsd: number | null;
+  change24hPct: number | null;
+  liquidityUsd: number | null;
+  mintAuthority: boolean | null;
+  freezeAuthority: boolean | null;
+  level: Level;
+  headline: string | null;
+}
+
+function chunks<T>(a: T[], n: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < a.length; i += n) out.push(a.slice(i, i + n));
+  return out;
+}
+
+export async function liteTokens(
+  env: Env,
+  mints: string[],
+  opts: { ctx?: ExecutionContext; cluster?: Cluster; authorities?: Map<string, { mintAuthority: boolean | null; freezeAuthority: boolean | null }> } = {},
+): Promise<Map<string, LiteToken>> {
+  const { ctx } = opts;
+  const out = new Map<string, LiteToken>();
+  if (mints.length === 0) return out;
+
+  const [multis, simples, auth] = await Promise.all([
+    Promise.all(chunks(mints, 50).map((c) => cg.multi(env, c, ctx).catch(() => null))),
+    Promise.all(chunks(mints, 100).map((c) => cg.simplePrice(env, c, ctx).catch(() => null))),
+    opts.authorities
+      ? Promise.resolve(opts.authorities)
+      : getMultipleAccounts(env, opts.cluster ?? 'mainnet', mints, 'jsonParsed')
+          .then((accs) => {
+            const m = new Map<string, { mintAuthority: boolean | null; freezeAuthority: boolean | null }>();
+            accs.forEach((a: Json, i: number) => {
+              const info = a?.data?.parsed?.type === 'mint' ? a.data.parsed.info : null;
+              if (info) m.set(mints[i], { mintAuthority: info.mintAuthority != null, freezeAuthority: info.freezeAuthority != null });
+            });
+            return m;
+          })
+          .catch(() => new Map()),
+  ]);
+
+  const markets = new Map<string, TokenMarket>();
+  for (const r of multis) {
+    if (!r?.data) continue;
+    for (const d of r.data) {
+      const m = parseTokenMarket(d, r.included);
+      if (m.mint) markets.set(m.mint, m);
+    }
+  }
+  const price = new Map<string, number>();
+  const change = new Map<string, number>();
+  const reserve = new Map<string, number>();
+  const vol = new Map<string, number>();
+  for (const s of simples) {
+    const a = s?.data?.attributes;
+    if (!a) continue;
+    for (const [k, v] of Object.entries(a.token_prices ?? {})) if (num(v) !== null) price.set(k, num(v)!);
+    for (const [k, v] of Object.entries(a.h24_price_change_percentage ?? {})) if (num(v) !== null) change.set(k, num(v)!);
+    for (const [k, v] of Object.entries(a.total_reserve_in_usd ?? {})) if (num(v) !== null) reserve.set(k, num(v)!);
+    for (const [k, v] of Object.entries(a.h24_volume_usd ?? {})) if (num(v) !== null) vol.set(k, num(v)!);
+  }
+
+  await Promise.all(
+    mints.map(async (mint) => {
+      const m = markets.get(mint) ?? null;
+      const a = auth.get(mint);
+      const priceUsd = price.get(mint) ?? m?.priceUsd ?? null;
+      const liq = reserve.get(mint);
+      const liquidityUsd = liq !== undefined && liq > 0 ? liq : m?.liquidityUsd ?? null;
+      const change24hPct = change.get(mint) ?? m?.mainPool?.change24hPct ?? null;
+      const full = await peek<Verdict>(verdictKey(mint));
+      const v =
+        full ??
+        assess({
+          mint,
+          hasMarket: priceUsd !== null && (liquidityUsd ?? 0) > 0,
+          priceUsd,
+          fdvUsd: m?.fdvUsd,
+          liquidityUsd,
+          volume24hUsd: vol.get(mint) ?? m?.volume24hUsd,
+          change24hPct,
+          marketAgeHours: m?.marketAgeHours,
+          trades24h: m?.mainPool?.trades24h ?? null,
+          mintAuthority: a?.mintAuthority ?? null,
+          freezeAuthority: a?.freezeAuthority ?? null,
+          coingeckoCoinId: m?.coingeckoCoinId,
+        });
+      out.set(mint, {
+        mint,
+        market: m,
+        priceUsd,
+        change24hPct,
+        liquidityUsd,
+        mintAuthority: a?.mintAuthority ?? null,
+        freezeAuthority: a?.freezeAuthority ?? null,
+        level: v.level,
+        headline: v.headline,
+      });
+    }),
+  );
+  return out;
+}

@@ -1,0 +1,25 @@
+name = "tailcheck-api"
+main = "src/index.ts"
+compatibility_date = "2025-11-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+
+# Secrets (set with `wrangler secret put`, never committed):
+#   COINGECKO_API_KEY      - CoinGecko Pro API key (required)
+#   SOLANA_RPC_MAINNET     - optional private mainnet RPC URL (e.g. Helius); public fallbacks are used otherwise
+#   SOLANA_RPC_DEVNET      - optional private devnet RPC URL
+
+[vars]
+ATTRIBUTION_UTM = "tailcheck"
+
+# Per-IP rate limit: 120 requests / 60 s, counted exactly in one Durable Object per client IP.
+[[durable_objects.bindings]]
+name = "RL"
+class_name = "RateLimiter"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RateLimiter"]
+
+[observability]
+enabled = true
