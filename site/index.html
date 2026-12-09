@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tailcheck</title>
+<meta name="description" content="Check any Solana token before you buy: plain-English risk verdicts, copycat and can't-sell detection, alerts after you buy. Native app for the Solana Seeker.">
+<link rel="icon" href="icon.png">
+<style>
+  :root { --ink:#0b0f14; --panel:#121821; --line:#263042; --mint:#3ddc97; --hi:#f1f5f9; --mid:#9aa7b8; --red:#f87171; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--ink); color:var(--hi); font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 40px 16px 64px; }
+  header { display:flex; align-items:center; gap:14px; }
+  header img { width:56px; height:56px; border-radius:14px; }
+  h1 { font-size: 40px; margin: 0; letter-spacing:-.5px; }
+  .tag { color: var(--mid); margin: 4px 0 0; }
+  .lead { font-size: 21px; margin: 28px 0 10px; max-width: 720px; }
+  .cta { display:flex; flex-wrap:wrap; gap:12px; margin: 22px 0 36px; }
+  .btn { display:inline-block; padding: 13px 20px; border-radius: 14px; font-weight: 600; text-decoration:none; }
+  .primary { background: var(--mint); color: var(--ink); }
+  .ghost { border:1px solid var(--line); color: var(--hi); }
+  .grid { display:grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+  .card { background: var(--panel); border:1px solid var(--line); border-radius: 18px; padding: 18px; }
+  .card h3 { margin: 0 0 6px; font-size: 18px; }
+  .card p { margin: 0; color: var(--mid); }
+  .shots { display:flex; gap: 14px; margin: 34px 0; overflow-x:auto; }
+  .shots img { width: 240px; border-radius: 20px; border:1px solid var(--line); flex: none; }
+  footer { color: var(--mid); font-size: 14px; margin-top: 40px; }
+  a { color: var(--mint); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <img src="icon.png" alt="">
+    <div>
+      <h1>Tailcheck</h1>
+      <p class="tag">Know what you're buying on Solana.</p>
+    </div>
+  </header>
+
+  <p class="lead">The safety check in your phone's share sheet. From any app, in two taps, see in plain English whether a Solana token can hurt you, and keep watching it after you buy.</p>
+
+  <div class="cta">
+    <a class="btn primary" href="https://github.com/bchuazw/tailcheck/releases/latest/download/tailcheck.apk">Download for Android (APK)</a>
+    <a class="btn ghost" href="https://youtu.be/doSIhbweW2I">Watch the 2-minute demo</a>
+    <a class="btn ghost" href="https://github.com/bchuazw/tailcheck">Source code</a>
+  </div>
+
+  <div class="grid">
+    <div class="card"><h3>Catches copycats</h3><p>A token that copies a famous name gets "Not the real $BONK" and a link to the real one.</p></div>
+    <div class="card"><h3>Can you sell it?</h3><p>A live quote shows what you'd get back, and warns when there is no way to sell.</p></div>
+    <div class="card"><h3>Traps in plain English</h3><p>Creators who can print, freeze or take your tokens, tiny liquidity, brand-new launches, pump-and-dumps.</p></div>
+    <div class="card"><h3>Alerts after you buy</h3><p>Push alerts when liquidity is pulled, minting turns back on or the verdict gets worse. Home-screen widget.</p></div>
+    <div class="card"><h3>Wallet security sweep</h3><p>Revoke forgotten approvals, destroy spam airdrops and get back the SOL deposits locked in empty token accounts.</p></div>
+    <div class="card"><h3>New to crypto?</h3><p>A 2-minute safety guide and a "?" next to every term. No wallet needed to check tokens.</p></div>
+  </div>
+
+  <div class="shots">
+    <img src="shot-verdict.png" alt="A high-risk verdict in Tailcheck">
+    <img src="shot-radar.png" alt="Tailcheck radar of trending Solana pools">
+  </div>
+
+  <footer>
+    Market data powered by <a href="https://www.coingecko.com/en/api">CoinGecko API</a>. Tailcheck gives information, not financial advice.
+    Built for Long Tail, a CoinGecko API hackathon on Solana. <a href="https://github.com/bchuazw/tailcheck/blob/main/PRIVACY.md">Privacy</a>.
+  </footer>
+</main>
+</body>
+</html>

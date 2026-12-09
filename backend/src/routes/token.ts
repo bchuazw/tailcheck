@@ -143,7 +143,13 @@ export async function buildToken(env: Env, mint: string, ctx?: ExecutionContext)
   return {
     mint,
     name: m?.name ?? info?.name ?? null,
-    symbol,
+    // A CoinGecko-listed coin is shown with its official ticker in capitals (BONK, not "Bonk"), so the
+    // real token never looks like its copycats.
+    symbol: coingeckoCoinId && symbol ? String(symbol).toUpperCase() : symbol,
+    /** True when this exact address is the coin CoinGecko lists (not just a token with the same name). */
+    listed: !!coingeckoCoinId,
+    /** How long the token has been trading (its oldest pool), which can be older than the main pool. */
+    marketAgeHours: m?.marketAgeHours === null || m?.marketAgeHours === undefined ? null : Math.round(m.marketAgeHours * 10) / 10,
     imageUrl: info?.imageUrl ?? m?.imageUrl ?? null,
     priceUsd: m?.priceUsd ?? null,
     change24hPct: round(change24hPct, 4),

@@ -252,7 +252,7 @@ describe('GET /v1/token/{mint}', () => {
     const r = await call('GET', `/v1/token/${BONK}`);
     expect(r.status).toBe(200);
     const b = r.body;
-    expect(b).toMatchObject({ mint: BONK, symbol: 'Bonk', mintAuthority: false, freezeAuthority: false, honeypot: 'unknown', coingeckoCoinId: 'bonk', gtVerified: true });
+    expect(b).toMatchObject({ mint: BONK, symbol: 'BONK', mintAuthority: false, freezeAuthority: false, honeypot: 'unknown', coingeckoCoinId: 'bonk', gtVerified: true });
     for (const k of ['priceUsd', 'change24hPct', 'fdvUsd', 'marketCapUsd', 'liquidityUsd', 'volume24hUsd', 'gtScore', 'devHoldingPct']) {
       expect(typeof b[k]).toBe('number');
     }

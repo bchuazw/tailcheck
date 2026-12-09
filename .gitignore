@@ -21,3 +21,10 @@ backend/.wrangler
 *.keypair.json
 release/
 tools/video/out/
+
+# wrangler files
+.wrangler
+.dev.vars*
+!.dev.vars.example
+.env*
+!.env.example

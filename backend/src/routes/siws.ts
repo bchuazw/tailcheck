@@ -6,7 +6,9 @@ import { Env, HttpError } from '../http';
 import { isValidAddress } from '../validate';
 import { fetchTokenAccounts, seekerGenesisMints } from './wallet';
 
-export const SIWS_DOMAIN = 'tailcheck-api.brian-aa8.workers.dev';
+export const SIWS_DOMAIN = 'tailcheck.pages.dev';
+/** Domains a sign-in message may name: the app's public site, and the API host older builds used. */
+export const SIWS_DOMAINS = [SIWS_DOMAIN, 'tailcheck-api.brian-aa8.workers.dev'];
 const MAX_MESSAGE_BYTES = 4096;
 
 type Failure = 'bad_signature' | 'malformed' | 'address_not_in_message' | 'domain_not_in_message';
@@ -48,7 +50,7 @@ export async function verifySiws(env: Env, body: unknown) {
   if (!(await verifyEd25519(address, message, signature))) return fail('bad_signature');
   const text = new TextDecoder().decode(message);
   if (!text.includes(address)) return fail('address_not_in_message');
-  if (!text.includes(SIWS_DOMAIN)) return fail('domain_not_in_message');
+  if (!SIWS_DOMAINS.some((d) => text.includes(d))) return fail('domain_not_in_message');
 
   const accounts = await fetchTokenAccounts(env, 'mainnet', address);
   const sgt = await seekerGenesisMints(env, accounts);
