@@ -423,7 +423,7 @@ export function assess(i: VerdictInput): Verdict {
   if (i.honeypot === 'yes') level = 'high';
   else if (!i.hasMarket) level = 'unknown';
   else if (bad >= 2 || riskScore >= T.highScore) level = 'high';
-  else if (bad === 1 || riskScore >= T.cautionScore) level = 'caution';
+  else if (bad === 1 || riskScore >= T.cautionScore || warn >= 3) level = 'caution';
   else level = 'low';
 
   return { level, riskScore, headline: headline(level, bad, warn), reasons };

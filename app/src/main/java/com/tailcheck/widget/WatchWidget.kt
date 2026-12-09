@@ -80,7 +80,7 @@ class WatchWidget : GlanceAppWidget() {
                 }
             }
             Spacer(GlanceModifier.height(4.dp))
-            Text("Data: CoinGecko", style = TextStyle(color = mid, fontSize = 10.sp))
+            Text("Powered by CoinGecko API", style = TextStyle(color = mid, fontSize = 10.sp))
         }
     }
 

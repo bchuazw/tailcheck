@@ -78,7 +78,7 @@ object ShareCard {
         }
 
         c.drawText("Liquidity ${Fmt.usd(r.liquidityUsd)}   ·   Holders ${Fmt.count(r.holders?.count)}   ·   Pool ${Fmt.age(r.pool?.ageHours)}", 60f, 1200f, mid)
-        c.drawText(Extract.short(r.mint) + "   ·   Data: CoinGecko   ·   Not financial advice", 60f, 1270f, mid)
+        c.drawText(Extract.short(r.mint) + "   ·   Powered by CoinGecko API   ·   Not advice", 60f, 1270f, mid)
         return bmp
     }
 

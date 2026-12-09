@@ -301,3 +301,17 @@ describe('fresh launchpad tokens', () => {
     expect(assess({ ...RUMORS, marketAgeHours: 60 * 24, change24hPct: 5 }).reasons.some((r) => r.code === 'LAUNCHPAD_EARLY')).toBe(false);
   });
 });
+
+describe('several warnings add up', () => {
+  it('three warnings are at least caution even when good signals offset the score', () => {
+    const v = assess({
+      mint: 'h649hRTwuLGWh68BzEq8EZqburVdLoiX8ckRcV3pump', hasMarket: true, priceUsd: 0.000227, fdvUsd: 227_000,
+      liquidityUsd: 35_700, volume24hUsd: 950_600, change24hPct: -43.8, marketAgeHours: 6 * 24,
+      trades24h: { buys: 3000, sells: 3200, buyers: 900, sellers: 950 }, holdersCount: 4000, top10Pct: 20,
+      holdersChange7dPct: 30, mintAuthority: false, freezeAuthority: false, honeypot: 'unknown', devHoldingPct: 0,
+      gtScore: 75, gtVerified: false, coingeckoCoinId: null,
+    });
+    expect(v.reasons.filter((r) => r.severity === 'warn').length >= 3).toBe(true);
+    expect(v.level).toBe('caution');
+  });
+});

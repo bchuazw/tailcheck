@@ -29,3 +29,8 @@
 # Seeker Connect / MWA
 -keep class com.solanamobile.** { *; }
 -dontwarn com.google.errorprone.annotations.**
+# WorkManager / Room: generated database classes are created reflectively
+-keep class * extends androidx.room.RoomDatabase { <init>(); }
+-keep class androidx.work.impl.WorkDatabase_Impl { *; }
+# Glance widget receiver and ML Kit are referenced from the manifest / reflectively
+-keep class com.tailcheck.widget.** { *; }

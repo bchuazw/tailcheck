@@ -96,6 +96,8 @@ class MainActivity : ComponentActivity() {
                 when (uri.host) {
                     "token" -> uri.lastPathSegment?.takeIf { Extract.isAddress(it) }?.let { "token/$it" }
                     "watch" -> "watch"
+                    "radar" -> "radar"
+                    "check" -> "check"
                     "wallet" -> "wallet"
                     "scan" -> "scan"
                     "paste" -> {
@@ -128,7 +130,7 @@ private fun AppRoot(pending: String?, consumed: () -> Unit) {
     LaunchedEffect(pending) {
         if (pending != null) {
             if (pending.startsWith("token/") || pending == "scan") nav.navigate(pending) { launchSingleTop = true }
-            else go(nav, pending)
+            else nav.navigate(pending) { popUpTo("check"); launchSingleTop = true }
             consumed()
         }
     }
