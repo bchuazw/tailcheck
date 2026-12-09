@@ -12,6 +12,8 @@ data class Reason(
     val severity: String = "warn",
     val title: String = "",
     val detail: String = "",
+    /** Points this reason added to the risk score (negative for good signs). */
+    val points: Int? = null,
 )
 
 @Serializable
@@ -78,7 +80,12 @@ data class TokenReport(
     val chart: Chart? = null,
     val updatedAt: String? = null,
     val attribution: Attribution = Attribution(),
+    /** Set when the checked address was a trading pool and the proxy resolved it to this token. */
+    val resolvedFrom: ResolvedFrom? = null,
 )
+
+@Serializable
+data class ResolvedFrom(val pool: String? = null)
 
 @Serializable
 data class WatchToken(
@@ -136,7 +143,7 @@ data class WalletToken(
 )
 
 @Serializable
-data class EmptyAccount(val account: String, val mint: String, val program: String = "token")
+data class EmptyAccount(val account: String, val mint: String, val program: String = "token", val lamports: Long? = null)
 
 @Serializable
 data class DustAccount(
@@ -145,6 +152,7 @@ data class DustAccount(
     val program: String = "token",
     val uiAmount: Double? = null,
     val valueUsd: Double? = null,
+    val lamports: Long? = null,
 )
 
 @Serializable

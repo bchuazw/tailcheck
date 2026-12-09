@@ -45,9 +45,9 @@ private val RULES = listOf(
     Rule("bad", "A few wallets own almost everything", "Top 10 wallets hold 80% or more. 50% or more is the warning \"Supply is concentrated\"."),
     Rule("bad", "Creator holds a large stake", "The creator's wallet holds 20% or more. 5% or more is the warning \"Creator still holds tokens\"."),
     Rule("bad", "Price crashed today", "Down 50% or more in 24 hours. Down 30% is the warning \"Big price drop today\"."),
-    Rule("bad", "Already up X% today", "Up 1,000% or more in 24 hours. Up 200% is a warning. Big spikes often reverse fast."),
+    Rule("bad", "Already up 200%+ today", "Up 1,000% or more in 24 hours is a red flag; up 200% or more is a warning. Big spikes often reverse fast."),
     Rule("warn", "More sellers than buyers, Very few holders, Holders are leaving, Hardly any trading", "Each is a warning sign with its own threshold, as are \"Valuation far above liquidity\" and \"Low CoinGecko trust score\"."),
-    Rule("warn", "Some checks unavailable", "CoinGecko didn't return holder or honeypot data, so the verdict is incomplete and can't be \"Lower risk\". Refreshing often fills the gaps."),
+    Rule("warn", "Some checks unavailable", "CoinGecko's token info request failed this time, so holder, creator and honeypot data are missing and the verdict can't be \"Lower risk\". Refreshing often fills the gaps. A honeypot test marked \"Not tested\" is different: that is normal for many tokens and doesn't block \"Lower risk\"."),
     Rule("good", "Good signs", "Deep liquidity, Long trading history, Ownership is spread out, Widely held, High CoinGecko trust score and Listed on CoinGecko lower the score."),
 )
 
@@ -73,7 +73,7 @@ fun AboutScreen(onBack: () -> Unit) {
             SectionCard {
                 Text("The verdict", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(6.dp))
-                Caption("Every check reads live CoinGecko on-chain data and runs the same transparent rules. Each red flag or warning adds to a risk score from 0 to 100; good signs lower it.")
+                Caption("Every check reads live CoinGecko on-chain data and runs the same transparent rules. Each red flag or warning adds points to a risk score from 0 to 100; good signs lower it. The token page shows each reason's points.")
                 Spacer(Modifier.height(10.dp))
                 LevelRow("high", "High risk", "Two or more red flags, a failed honeypot check, or a score of 60+.")
                 LevelRow("caution", "Caution", "One red flag, three or more warnings, or a score of 25+.")

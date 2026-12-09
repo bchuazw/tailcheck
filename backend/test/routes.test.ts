@@ -426,6 +426,18 @@ describe('levelSource on watch and radar', () => {
     const r = await call('GET', '/v1/radar?kind=new');
     for (const p of r.body.pools) expect(['full', 'lite']).toContain(p.levelSource);
   });
+  it('a full check made after the radar was cached wins, level and headline together', async () => {
+    const r = await call('GET', '/v1/radar?kind=new');
+    const mint = r.body.pools[0].mint;
+    const { store } = await import('../src/cache');
+    const { levelKey } = await import('../src/routes/token');
+    store(levelKey(mint), { level: 'high', headline: 'High risk: test' }, 3600);
+    const again = await call('GET', '/v1/radar?kind=new');
+    expect(again.body.pools[0]).toMatchObject({ mint, level: 'high', headline: 'High risk: test', levelSource: 'full' });
+    store(levelKey(mint), { level: 'caution' }, 3600); // a legacy entry without a headline is ignored
+    const legacy = await call('GET', '/v1/radar?kind=new');
+    expect(legacy.body.pools[0].headline).not.toBe('High risk: test');
+  });
 });
 
 describe('reclaim partial success', () => {

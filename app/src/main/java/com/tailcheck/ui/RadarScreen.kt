@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import com.tailcheck.data.Api
 import com.tailcheck.data.Attribution
 import com.tailcheck.data.RadarPool
+import com.tailcheck.data.attempt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -63,7 +64,7 @@ fun RadarScreen(onOpen: (String) -> Unit) {
         error = null
         // A pull-to-refresh keeps the current list on screen while it reloads.
         if (!refreshing) pools = null
-        runCatching { Api.radar(kind) }
+        attempt { Api.radar(kind) }
             .onSuccess { pools = it.pools; attribution = it.attribution }
             .onFailure {
                 val msg = it.message ?: "Couldn't load the radar."
@@ -137,15 +138,18 @@ private fun RadarRow(p: RadarPool, onClick: () -> Unit) {
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(p.symbol?.let { "$$it" } ?: "?", fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Text(p.symbol?.let { "$$it" } ?: "?", fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false))
                     Spacer(Modifier.width(8.dp))
-                    RiskDot(p.level, 8.dp)
+                    RiskDot(p.level, 8.dp, describe = false)
+                    Spacer(Modifier.width(4.dp))
+                    Text(riskLabel(p.level), style = MaterialTheme.typography.labelSmall, color = riskColor(p.level), maxLines = 1)
                 }
                 Text(
                     headlineDetail(p.headline) ?: riskLabel(p.level), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
-                Caption("Liq ${Fmt.usd(p.liquidityUsd)} · Vol ${Fmt.usd(p.volume24hUsd)} · ${Fmt.age(p.ageHours)} old")
+                Caption("Liq ${Fmt.value(p.liquidityUsd)} · Vol ${Fmt.value(p.volume24hUsd)} · ${Fmt.age(p.ageHours)} old")
             }
             Column(horizontalAlignment = Alignment.End) {
                 Text(Fmt.usd(p.priceUsd), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)

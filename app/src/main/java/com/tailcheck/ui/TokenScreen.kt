@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -60,8 +61,10 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -82,8 +85,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -132,7 +138,7 @@ fun TokenScreen(mint: String, onBack: () -> Unit, onAbout: () -> Unit = {}, onLo
     val watch by store.watchlist.collectAsState(initial = emptyList())
     val watching = watch.any { it.mint == (report?.mint ?: mint) }
     val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        if (!ok) toast(ctx, "Notifications are off, so alerts will only show in the Watchlist.")
+        if (!ok) scope.launch { snackbar.showSnackbar("Notifications are off, so alerts will only show in the Watchlist.") }
     }
 
     LaunchedEffect(mint, reloadKey) {
@@ -173,8 +179,9 @@ fun TokenScreen(mint: String, onBack: () -> Unit, onAbout: () -> Unit = {}, onLo
                 Text(current.verdict.reasons.filter { it.severity == "bad" }.joinToString("\n") { "• " + it.title } +
                     "\n\nIf you trade it anyway, only use money you can afford to lose.")
             },
-            confirmButton = { TextButton(onClick = { confirmTrade = false; openTrade(current) }) { Text("Continue to Jupiter") } },
-            dismissButton = { TextButton(onClick = { confirmTrade = false }) { Text("Don't trade") } },
+            // The safe choice is the prominent one.
+            confirmButton = { Button(onClick = { confirmTrade = false }) { Text("Don't trade") } },
+            dismissButton = { TextButton(onClick = { confirmTrade = false; openTrade(current) }) { Text("Continue to Jupiter") } },
         )
     }
 
@@ -202,10 +209,17 @@ fun TokenScreen(mint: String, onBack: () -> Unit, onAbout: () -> Unit = {}, onLo
                     watching = watching,
                     onToggleWatch = {
                         scope.launch {
-                            if (watching) { store.removeWatch(r.mint); toast(ctx, "Removed from watchlist") }
-                            else {
+                            val sym = r.symbol?.let { "$$it" } ?: "this token"
+                            val removed = watch.firstOrNull { it.mint == r.mint }
+                            if (watching && removed != null) {
+                                store.removeWatch(r.mint)
+                                snackbar.currentSnackbarData?.dismiss()
+                                val res = snackbar.showSnackbar("Removed $sym from your watchlist", actionLabel = "Undo", duration = SnackbarDuration.Short)
+                                if (res == SnackbarResult.ActionPerformed) store.restoreWatch(removed)
+                            } else {
                                 store.addWatch(r)
-                                toast(ctx, "Watching ${r.symbol ?: "token"}. You'll get alerts on big moves.")
+                                snackbar.currentSnackbarData?.dismiss()
+                                launch { snackbar.showSnackbar("Watching $sym. You'll get alerts on big moves.") }
                                 if (Build.VERSION.SDK_INT >= 33 &&
                                     ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
                                 ) notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -246,10 +260,12 @@ fun TokenScreen(mint: String, onBack: () -> Unit, onAbout: () -> Unit = {}, onLo
 @Composable
 private fun TokenActionBar(r: TokenReport, watching: Boolean, onToggleWatch: () -> Unit, onTrade: () -> Unit) {
     val high = r.verdict.level == "high"
+    // Landscape has little height: a slimmer bar without the caption (the verdict card says it already).
+    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     Surface(color = MaterialTheme.colorScheme.background) {
         Column {
             HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-            if (high) {
+            if (high && !landscape) {
                 Text(
                     "Serious red flags. If you trade anyway, only use money you can afford to lose.",
                     style = MaterialTheme.typography.labelSmall, color = riskColor("high"),
@@ -258,7 +274,7 @@ private fun TokenActionBar(r: TokenReport, watching: Boolean, onToggleWatch: () 
                 )
             }
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = if (landscape) 4.dp else 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 val watchLabel: @Composable RowScope.() -> Unit = {
@@ -328,6 +344,24 @@ private fun TokenBody(r: TokenReport, fetchedAt: Long?, onAbout: () -> Unit, onR
             }
         }
 
+        // The shared address was a trading pool; the check is for its token.
+        r.resolvedFrom?.pool?.let { pool ->
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
+                    .padding(start = 12.dp, top = 4.dp, bottom = 4.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Outlined.Info, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    "You shared a trading pool. This check covers its token, ${r.symbol?.let { "$$it" } ?: "this token"}, across all its pools.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f).padding(vertical = 6.dp),
+                )
+                TextButton(onClick = { runCatching { uri.openUri("https://www.geckoterminal.com/solana/pools/$pool") } }) { Text("View pool") }
+            }
+        }
+
         VerdictCard(r, onAbout, onRefresh)
 
         val pts = r.chart?.points?.mapNotNull { it.getOrNull(1) }.orEmpty()
@@ -360,9 +394,9 @@ private fun TokenBody(r: TokenReport, fetchedAt: Long?, onAbout: () -> Unit, onR
             Spacer(Modifier.height(8.dp))
             Grid(
                 listOf(
-                    Triple("Liquidity", Fmt.usd(r.liquidityUsd), null),
+                    Triple("Liquidity", Fmt.value(r.liquidityUsd), null),
                     Triple("Market cap", Fmt.usd(r.marketCapUsd ?: r.fdvUsd), if (r.marketCapUsd == null && r.fdvUsd != null) "fully diluted" else null),
-                    Triple("Volume 24h", Fmt.usd(r.volume24hUsd), null),
+                    Triple("Volume 24h", Fmt.value(r.volume24hUsd), null),
                     Triple("Pool age", Fmt.age(r.pool?.ageHours), r.pool?.dex),
                     Triple("Buys / sells 24h", r.trades24h?.let { "${it.buys ?: "—"} / ${it.sells ?: "—"}" } ?: "—",
                         r.trades24h?.let { t -> if (t.buyers != null && t.sellers != null) "${t.buyers} buyers · ${t.sellers} sellers" else null }),
@@ -473,6 +507,9 @@ fun VerdictCard(r: TokenReport, onAbout: (() -> Unit)? = null, onRefresh: (() ->
                 Spacer(Modifier.width(10.dp))
                 Text(plural(good.size, "good sign", "good signs"), style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                // Collapsed, the group's total stands in for its rows, so the shown points still add up.
+                val goodPoints = good.mapNotNull { it.points }
+                if (!showGood && goodPoints.isNotEmpty()) { PointsText(goodPoints.sum()); Spacer(Modifier.width(8.dp)) }
                 Icon(
                     if (showGood) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
                     if (showGood) "Hide good signs" else "Show good signs",
@@ -482,6 +519,10 @@ fun VerdictCard(r: TokenReport, onAbout: (() -> Unit)? = null, onRefresh: (() ->
             AnimatedVisibility(showGood) {
                 Column { good.forEach { ReasonRow(it) } }
             }
+        }
+        if (v.level != "unknown" && v.reasons.any { it.points != null }) {
+            Spacer(Modifier.height(4.dp))
+            Caption("Risk score = sum of the points shown (0–100)")
         }
         if (onAbout != null) {
             TextButton(onClick = onAbout, contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp)) {
@@ -508,7 +549,23 @@ private fun ReasonRow(reason: Reason, onRefresh: (() -> Unit)? = null) {
         if (onRefresh != null) {
             TextButton(onClick = onRefresh) { Text("Refresh") }
         }
+        reason.points?.let { Spacer(Modifier.width(8.dp)); PointsText(it) }
     }
+}
+
+/** A reason's share of the risk score, kept quiet: "+25", "−5", "0". */
+@Composable
+private fun PointsText(points: Int) {
+    Text(
+        when {
+            points > 0 -> "+$points"
+            points < 0 -> "−${-points}"
+            else -> "0"
+        },
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.semantics { contentDescription = "$points risk points" },
+    )
 }
 
 private fun severityIcon(s: String): ImageVector = when (s) {

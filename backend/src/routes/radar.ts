@@ -11,7 +11,16 @@ import type { StoredLevel } from './token';
 export async function getRadar(env: Env, kindRaw: string | null, ctx?: ExecutionContext) {
   const kind = kindRaw ?? 'trending';
   if (kind !== 'trending' && kind !== 'new') throw new HttpError(400, 'invalid_kind', 'kind must be "trending" or "new".');
-  return cached(`resp:radar:${kind}`, 180, () => buildRadar(env, kind, ctx), ctx);
+  const body = await cached(`resp:radar:${kind}`, 180, () => buildRadar(env, kind, ctx), ctx);
+  // The list is cached for 3 minutes; a full check made since then (the user opened the token page)
+  // wins, with level and headline taken together so a row always matches its token page.
+  const pools = await Promise.all(
+    body.pools.map(async (p) => {
+      const full = await fullLevel(p.mint);
+      return full ? { ...p, level: full.level, headline: full.headline, levelSource: 'full' as LevelSource } : p;
+    }),
+  );
+  return { ...body, pools };
 }
 
 async function buildRadar(env: Env, kind: 'trending' | 'new', ctx?: ExecutionContext) {

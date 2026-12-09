@@ -191,6 +191,19 @@ describe('verdict engine: fixtures', () => {
     expect(codes({ mint: 'x', hasMarket: false })).toEqual(['NO_MARKET']);
   });
 
+  it('every reason carries its points and the risk score is their clamped sum', () => {
+    for (const i of [BONK, JUP, USDC, WIF, FRESH_PUMP, RUG]) {
+      const v = assess(i);
+      for (const r of v.reasons) expect(typeof r.points).toBe('number');
+      const sum = v.reasons.reduce((s, r) => s + r.points, 0);
+      expect(v.riskScore).toBe(Math.max(0, Math.min(100, sum)));
+    }
+    const rug = assess(RUG);
+    expect(rug.reasons.find((r) => r.code === 'MINT_AUTHORITY')?.points).toBe(30);
+    expect(assess(BONK).reasons.find((r) => r.code === 'MINT_REVOKED')?.points).toBe(0);
+    expect(assess(BONK).reasons.filter((r) => r.severity === 'good').every((r) => r.points <= 0)).toBe(true);
+  });
+
   it('missing data never produces reasons', () => {
     const v = assess({ mint: 'x', hasMarket: true });
     expect(v.reasons).toEqual([]);

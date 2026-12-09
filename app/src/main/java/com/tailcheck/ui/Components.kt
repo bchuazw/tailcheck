@@ -75,6 +75,15 @@ object Fmt {
         else -> "$" + tiny(v)
     }
 
+    /** Dollar amounts that are not prices (volume, liquidity, holding value): "<$0.01", "$0.42", then [usd]. */
+    fun value(v: Double?): String = when {
+        v == null -> "—"
+        v == 0.0 -> "$0"
+        v > 0 && v < 0.01 -> "<$0.01"
+        abs(v) < 1 -> "$" + String.format(Locale.US, "%.2f", v)
+        else -> usd(v)
+    }
+
     /** 0.00000123 -> 0.0₅123 style, readable for meme-coin prices. */
     private fun tiny(v: Double): String {
         val s = String.format(Locale.US, "%.12f", v).trimEnd('0')
@@ -167,16 +176,17 @@ fun headlineDetail(headline: String?): String? {
     return h.substring(prefix.length).trim().replaceFirstChar { it.uppercaseChar() }.takeIf { it.isNotEmpty() }
 }
 
+/** null for a missing or flat change (shown as "0.0%"), which gets a neutral color. */
 private fun changeLevel(v: Double?): String? = when {
-    v == null -> null
-    v >= 0 -> "low"
+    v == null || abs(v) < 0.05 -> null
+    v > 0 -> "low"
     else -> "high"
 }
 
 fun changeColorDark(v: Double?): Color = riskColorDark(changeLevel(v))
 
 @Composable
-fun changeColor(v: Double?): Color = riskColor(changeLevel(v))
+fun changeColor(v: Double?): Color = changeLevel(v)?.let { riskColor(it) } ?: MaterialTheme.colorScheme.onSurfaceVariant
 
 @Composable
 fun RiskDot(level: String?, size: Dp = 10.dp, describe: Boolean = true) {

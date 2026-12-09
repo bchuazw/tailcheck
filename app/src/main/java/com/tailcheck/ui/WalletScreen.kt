@@ -1,10 +1,12 @@
 package com.tailcheck.ui
 
 import android.content.ClipboardManager
+import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Close
@@ -41,6 +44,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -57,6 +62,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -69,6 +75,7 @@ import com.tailcheck.data.ReclaimRequest
 import com.tailcheck.data.TokenReport
 import com.tailcheck.data.Verdict
 import com.tailcheck.data.WalletReport
+import com.tailcheck.data.attempt
 import com.tailcheck.ui.theme.Mint
 import com.tailcheck.wallet.WalletManager
 import kotlinx.coroutines.CancellationException
@@ -76,6 +83,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
 private const val RENT_PER_ACCOUNT = 0.00203928
+private const val RENT_LAMPORTS = 2_039_280L
 
 /** A wallet address that another screen or a tailcheck://wallet/<address> link asked the Wallet tab to look up. */
 object WalletLookupRequest {
@@ -112,6 +120,9 @@ fun WalletScreen(onOpen: (String) -> Unit) {
     val shown = lookup ?: address
     val viewingOther = lookup != null && lookup != address
     val requested by WalletLookupRequest.address.collectAsState()
+    // Errors show as a snackbar in the screen, not a toast that reads like a success message.
+    val snackbar = remember { SnackbarHostState() }
+    val showMessage = { msg: String -> scope.launch { snackbar.showSnackbar(msg) }; Unit }
 
     LaunchedEffect(requested) {
         val a = requested ?: return@LaunchedEffect
@@ -128,13 +139,14 @@ fun WalletScreen(onOpen: (String) -> Unit) {
         error = null
         val fresh = forceFresh
         forceFresh = false
-        runCatching { Api.wallet(a, cluster, fresh) }
+        attempt { Api.wallet(a, cluster, fresh) }
             .onSuccess { report = it }
-            .onFailure { if (keep) toast(ctx, it.message ?: "Couldn't refresh.") else error = it.message }
+            .onFailure { if (keep) showMessage("Couldn't refresh: " + (it.message ?: "try again.")) else error = it.message ?: "Couldn't read this wallet." }
         refreshing = false
     }
     val refreshNow = { forceFresh = true; reload++ }
 
+    Box(Modifier.fillMaxSize()) {
     PullToRefreshBox(
         isRefreshing = refreshing,
         onRefresh = { if (shown != null) { refreshing = true; refreshNow() } },
@@ -175,13 +187,24 @@ fun WalletScreen(onOpen: (String) -> Unit) {
                         Spacer(Modifier.height(4.dp))
                         Caption("Most wallets have empty token accounts that each hold about 0.002 SOL you can get back.")
                         Spacer(Modifier.height(12.dp))
-                        SeekerConnectButton(onClick = {
+                        val onConnect = {
                             scope.launch {
                                 busy = true
-                                runCatching { app.wallet.connect(activity) }.onFailure { toast(ctx, WalletManager.describe(it)) }
-                                busy = false
+                                try {
+                                    attempt { app.wallet.connect(activity) }.onFailure { showMessage(WalletManager.describe(it)) }
+                                } finally {
+                                    busy = false
+                                }
                             }
-                        }, enabled = !busy)
+                            Unit
+                        }
+                        // The Seeker-branded button only on a Seeker; elsewhere a plain wallet button.
+                        if (isSeekerDevice()) SeekerConnectButton(onClick = onConnect, enabled = !busy)
+                        else Button(onClick = onConnect, enabled = !busy) {
+                            Icon(Icons.Filled.AccountBalanceWallet, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Connect wallet")
+                        }
                     }
                 }
                 item {
@@ -189,10 +212,10 @@ fun WalletScreen(onOpen: (String) -> Unit) {
                         Text("Or look up any wallet", fontWeight = FontWeight.SemiBold)
                         Caption("Read-only: see the risk breakdown of any Solana address. Cleaning up needs a connected wallet.")
                         Spacer(Modifier.height(8.dp))
-                        WalletLookupField(lookupInput, { lookupInput = it }, onLookup = { lookup = it })
+                        WalletLookupField(lookupInput, { lookupInput = it }, onLookup = { lookup = it }, onError = showMessage)
                         Spacer(Modifier.height(8.dp))
                         OutlinedButton(onClick = {
-                            Extract.mint(lookupInput)?.let { lookup = it } ?: toast(ctx, "That isn't a Solana address.")
+                            Extract.mint(lookupInput)?.let { lookup = it } ?: showMessage("That isn't a Solana address.")
                         }) { Text("Look up") }
                     }
                 }
@@ -203,8 +226,8 @@ fun WalletScreen(onOpen: (String) -> Unit) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text((if (viewingOther) "Viewing " else "Your wallet ") + Extract.short(shown!!) + (if (viewingOther) " · read-only" else ""), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(if (cluster == "devnet") Fmt.sol(r?.sol) else Fmt.usd(r?.totalUsd), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                                Caption("${Fmt.sol(r?.sol)} · ${r?.tokens?.size ?: 0} tokens")
+                                Text(if (cluster == "devnet") Fmt.sol(r?.sol) else Fmt.value(r?.totalUsd), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                                Caption(if (r == null) "Loading…" else "${Fmt.sol(r.sol)} · ${r.tokens.size} ${if (r.tokens.size == 1) "token" else "tokens"}")
                                 if (!viewingOther && verified) Text("✓ Ownership verified by signature", color = Mint, style = MaterialTheme.typography.labelMedium)
                             }
                             if (r?.seekerGenesis == true) {
@@ -233,7 +256,7 @@ fun WalletScreen(onOpen: (String) -> Unit) {
                                 Spacer(Modifier.height(10.dp))
                                 Text(
                                     if (pct < 1) "Almost none of the token value is in risky tokens."
-                                    else "${"%.0f".format(pct)}% of the token value (${Fmt.usd(riskyValue)}) is in caution or high-risk tokens.",
+                                    else "${"%.0f".format(pct)}% of the token value (${Fmt.value(riskyValue)}) is in caution or high-risk tokens.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = if (pct >= 50) riskColor("high") else if (pct >= 10) riskColor("caution") else MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -270,6 +293,19 @@ fun WalletScreen(onOpen: (String) -> Unit) {
                                         Caption("${r.emptyAccounts.size} empty and ${r.dustAccounts.size} worthless token accounts are holding your SOL as rent.")
                                     }
                                     Button(onClick = { showCleanup = true }, enabled = canClean) { Text("Clean up") }
+                                }
+                            }
+                        }
+                        // A connected wallet with nothing to reclaim still explains the clean-up, so it isn't a dead end.
+                        if (reclaimable == 0 && step == null && !viewingOther && address != null && address == r.owner) item {
+                            SectionCard {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Filled.CleaningServices, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text("Wallet clean-up · Nothing to reclaim", fontWeight = FontWeight.SemiBold)
+                                        Caption("No empty or worthless token accounts. Each empty token account normally locks about 0.002 SOL; Tailcheck finds them and returns the SOL in one approval.")
+                                    }
                                 }
                             }
                         }
@@ -314,7 +350,7 @@ fun WalletScreen(onOpen: (String) -> Unit) {
                                         Caption("${Fmt.amount(t.uiAmount)} · ${Fmt.usd(t.priceUsd)}")
                                     }
                                     Column(horizontalAlignment = Alignment.End) {
-                                        Text(Fmt.usd(t.valueUsd), fontWeight = FontWeight.SemiBold)
+                                        Text(Fmt.value(t.valueUsd), fontWeight = FontWeight.SemiBold)
                                         RiskPill(t.level)
                                     }
                                 }
@@ -324,7 +360,7 @@ fun WalletScreen(onOpen: (String) -> Unit) {
                             SectionCard {
                                 Text("Look up another wallet", fontWeight = FontWeight.SemiBold)
                                 Spacer(Modifier.height(8.dp))
-                                WalletLookupField(lookupInput, { lookupInput = it }, onLookup = { lookup = it })
+                                WalletLookupField(lookupInput, { lookupInput = it }, onLookup = { lookup = it }, onError = showMessage)
                             }
                         }
                         item { AttributionLine(r.attribution) }
@@ -354,6 +390,8 @@ fun WalletScreen(onOpen: (String) -> Unit) {
             }
         }
     }
+    SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+    }
 
     val r = report
     if (showCleanup && r != null) {
@@ -379,7 +417,7 @@ fun WalletScreen(onOpen: (String) -> Unit) {
                             } else throw e
                         }
                         if (build.transactions.isEmpty()) {
-                            toast(ctx, if (build.skipped.isEmpty()) "Nothing to clean up." else "Nothing to clean up: ${skippedText(build.skipped.size)}")
+                            showMessage(if (build.skipped.isEmpty()) "Nothing to clean up." else "Nothing to clean up: ${skippedText(build.skipped.size)}")
                         } else {
                             cleanupStep = "Approve in your wallet…"
                             val sigs = app.wallet.signAndSend(activity, build.transactions)
@@ -389,7 +427,7 @@ fun WalletScreen(onOpen: (String) -> Unit) {
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        toast(ctx, if (e is ApiException) e.message else WalletManager.describe(e))
+                        showMessage(if (e is ApiException) e.message else WalletManager.describe(e))
                     } finally {
                         cleanupStep = null
                     }
@@ -421,10 +459,12 @@ fun WalletScreen(onOpen: (String) -> Unit) {
 
 /** Wallet address field styled like the Check screen's, with a paste button that looks the address up. */
 @Composable
-private fun WalletLookupField(value: String, onValueChange: (String) -> Unit, onLookup: (String) -> Unit) {
+private fun WalletLookupField(value: String, onValueChange: (String) -> Unit, onLookup: (String) -> Unit, onError: (String) -> Unit) {
     val ctx = LocalContext.current
+    val keyboard = LocalSoftwareKeyboardController.current
     fun submit(text: String) {
-        Extract.mint(text)?.let(onLookup) ?: toast(ctx, "That isn't a Solana address.")
+        keyboard?.hide()
+        Extract.mint(text)?.let(onLookup) ?: onError("That isn't a Solana address.")
     }
     OutlinedTextField(
         value = value, onValueChange = onValueChange, singleLine = true,
@@ -433,7 +473,7 @@ private fun WalletLookupField(value: String, onValueChange: (String) -> Unit, on
             IconButton(onClick = {
                 val clip = ctx.getSystemService(ClipboardManager::class.java)?.primaryClip
                 val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(ctx)?.toString().orEmpty().trim()
-                if (text.isBlank()) toast(ctx, "Your clipboard is empty.")
+                if (text.isBlank()) onError("Your clipboard is empty.")
                 else { onValueChange(text); submit(text) }
             }) { Icon(Icons.Filled.ContentPaste, "Paste and look up") }
         },
@@ -441,6 +481,12 @@ private fun WalletLookupField(value: String, onValueChange: (String) -> Unit, on
         keyboardActions = KeyboardActions(onSearch = { submit(value) }),
         shape = RoundedCornerShape(16.dp),
     )
+}
+
+/** Solana Mobile's Seeker, where the Seeker-branded connect button belongs. */
+private fun isSeekerDevice(): Boolean {
+    val id = "${Build.MANUFACTURER} ${Build.MODEL}"
+    return id.contains("Seeker", ignoreCase = true) || id.contains("Solana Mobile", ignoreCase = true)
 }
 
 private fun skippedText(n: Int) = if (n == 1) "1 account was skipped." else "$n accounts were skipped."
@@ -473,7 +519,7 @@ private fun CleanupDialog(report: WalletReport, onDismiss: () -> Unit, onConfirm
                 items(report.dustAccounts, key = { "d" + it.account }) { d ->
                     val sym = report.tokens.firstOrNull { it.account == d.account }?.symbol
                     CheckLine(checked = d.account in burn, label = sym?.let { "$$it" } ?: Extract.short(d.mint),
-                        sub = "${Fmt.amount(d.uiAmount)} · ${Fmt.usd(d.valueUsd)}") {
+                        sub = "${Fmt.amount(d.uiAmount)} · ${Fmt.value(d.valueUsd)}") {
                         if (d.account in burn) burn.remove(d.account) else burn.add(d.account)
                     }
                 }
@@ -481,7 +527,10 @@ private fun CleanupDialog(report: WalletReport, onDismiss: () -> Unit, onConfirm
         },
         confirmButton = {
             Button(onClick = { onConfirm(close.toList(), burn.toList()) }, enabled = count > 0) {
-                Text("Reclaim ~${Fmt.sol(count * RENT_PER_ACCOUNT)}")
+                // Rent per account differs by cluster (devnet is cheaper), so sum the real balances.
+                val lamports = report.emptyAccounts.filter { it.account in close }.sumOf { it.lamports ?: RENT_LAMPORTS } +
+                    report.dustAccounts.filter { it.account in burn }.sumOf { it.lamports ?: RENT_LAMPORTS }
+                Text("Reclaim ~${Fmt.sol(lamports / 1e9)}")
             }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },

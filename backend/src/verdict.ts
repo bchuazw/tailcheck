@@ -15,6 +15,8 @@ export interface Reason {
   severity: Severity;
   title: string;
   detail: string;
+  /** Points this reason added to the risk score (negative for good signs, 0 when none). */
+  points: number;
 }
 
 export interface Verdict {
@@ -193,8 +195,9 @@ export function assess(i: VerdictInput): Verdict {
   const reasons: Reason[] = [];
   let score = 0;
   const add = (code: string, severity: Severity, title: string, detail: string, pointsKey = code) => {
-    reasons.push({ code, severity, title, detail });
-    score += POINTS[pointsKey] ?? 0;
+    const points = POINTS[pointsKey] ?? 0;
+    reasons.push({ code, severity, title, detail, points });
+    score += points;
   };
   const established = isEstablished(i);
   const knownIssuer = KNOWN_ISSUER_MINTS.has(i.mint);

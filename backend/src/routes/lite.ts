@@ -18,8 +18,11 @@ export type LevelSource = 'full' | 'lite';
  * null when only a lite level could be computed.
  */
 export async function fullLevel(mint: string): Promise<StoredLevel | null> {
-  const v = (await peek<Verdict>(verdictKey(mint))) ?? (await peek<StoredLevel>(levelKey(mint)));
-  return v ? { level: v.level, headline: v.headline } : null;
+  // Level and headline always come from the same stored check; an entry without both is ignored.
+  const ok = (v: StoredLevel | undefined): v is StoredLevel => !!v && typeof v.level === 'string' && typeof v.headline === 'string';
+  const verdict = await peek<Verdict>(verdictKey(mint));
+  const v = ok(verdict) ? verdict : await peek<StoredLevel>(levelKey(mint));
+  return ok(v) ? { level: v.level, headline: v.headline } : null;
 }
 
 export interface LiteToken {

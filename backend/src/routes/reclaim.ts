@@ -127,7 +127,7 @@ export async function buildReclaim(env: Env, body: Body, clusterParam: string | 
   // Re-check every account on chain.
   const [accs, bh] = await Promise.all([
     getMultipleAccounts(env, cluster, all, 'jsonParsed'),
-    rpc<{ value: { blockhash: string; lastValidBlockHeight: number } }>(env, cluster, 'getLatestBlockhash', [{ commitment: 'confirmed' }]),
+    rpc<{ value: { blockhash: string; lastValidBlockHeight: number } }>(env, cluster, 'getLatestBlockhash', [{ commitment: 'finalized' }]),
   ]);
   // Accounts that cannot be reclaimed are skipped with a reason; the rest are still built.
   const skipped: { account: string; reason: string }[] = [];

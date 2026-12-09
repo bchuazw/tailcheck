@@ -1,7 +1,9 @@
 package com.tailcheck.data
 
 import com.tailcheck.BuildConfig
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
@@ -9,10 +11,24 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
+import java.io.InterruptedIOException
+import java.net.SocketTimeoutException
 import java.util.concurrent.TimeUnit
 
 /** [code] is the proxy's machine-readable `error` field (e.g. "prices_unavailable"), when it sent one. */
 class ApiException(val status: Int, override val message: String, val code: String? = null) : Exception(message)
+
+/**
+ * Like runCatching, but a cancelled coroutine (the screen left or restarted its load) stays
+ * cancelled instead of turning into an error message on screen.
+ */
+suspend fun <T> attempt(block: suspend () -> T): Result<T> = try {
+    Result.success(block())
+} catch (e: CancellationException) {
+    throw e
+} catch (e: Exception) {
+    Result.failure(e)
+}
 
 /** Talks to the Tailcheck proxy. The CoinGecko key lives only on the proxy, never in this app. */
 object Api {
@@ -43,6 +59,9 @@ object Api {
                 text
             }
         } catch (e: IOException) {
+            // A screen that left (or restarted its load) cancels the call: that is not a connection problem.
+            ensureActive()
+            if (e is InterruptedIOException && e !is SocketTimeoutException && e.message != "timeout") throw CancellationException("Request cancelled")
             throw ApiException(0, "No connection. Check your internet and try again.")
         }
     }

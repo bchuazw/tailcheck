@@ -62,6 +62,7 @@ import com.tailcheck.TailcheckApp
 import com.tailcheck.data.AlertEvent
 import com.tailcheck.data.ApiException
 import com.tailcheck.data.WatchItem
+import com.tailcheck.data.attempt
 import com.tailcheck.widget.WatchWidget
 import com.tailcheck.widget.WatchWidgetReceiver
 import com.tailcheck.work.AlertWorker
@@ -86,9 +87,12 @@ fun WatchScreen(onOpen: (String) -> Unit) {
         if (items.isEmpty() || refreshing) return
         refreshing = true
         // Same rules as the background check, so a manual refresh never swallows a real alert.
-        runCatching { AlertWorker.checkWatchlist(ctx) }
-            .onFailure { if (manual) toast(ctx, (it as? ApiException)?.message ?: "Couldn't refresh. Try again.") }
-        refreshing = false
+        try {
+            attempt { AlertWorker.checkWatchlist(ctx) }
+                .onFailure { if (manual) toast(ctx, (it as? ApiException)?.message ?: "Couldn't refresh. Try again.") }
+        } finally {
+            refreshing = false
+        }
     }
     LaunchedEffect(items.size) { refresh() }
 
@@ -137,7 +141,7 @@ fun WatchScreen(onOpen: (String) -> Unit) {
                             }
                             val since = if (w.addedPrice != null && w.lastPrice != null && w.addedPrice > 0) (w.lastPrice / w.addedPrice - 1) * 100 else null
                             Caption(
-                                "Liq ${Fmt.usd(w.lastLiquidity)}" + (since?.let { " · ${Fmt.pct(it)} since added" } ?: ""),
+                                "Liq ${Fmt.value(w.lastLiquidity)}" + (since?.let { " · ${Fmt.pct(it)} since added" } ?: ""),
                                 maxLines = 1,
                             )
                         }

@@ -22,6 +22,7 @@ export const DATA_PARTIAL: Reason = {
   severity: 'warn',
   title: 'Some checks unavailable',
   detail: 'CoinGecko did not return holder and honeypot data this time, so this verdict is incomplete. Refresh in a minute.',
+  points: 0,
 };
 
 /** Mark a verdict as incomplete: adds DATA_PARTIAL and never lets it read as "Lower risk". */

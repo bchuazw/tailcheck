@@ -19,6 +19,15 @@ class FmtTest {
         assertEquals("$0.0123", Fmt.usd(0.0123))
     }
 
+    @Test fun valueNeverShowsTinyPriceFormat() {
+        assertEquals("<$0.01", Fmt.value(0.004))
+        assertEquals("$0.42", Fmt.value(0.4234))
+        assertEquals("$0", Fmt.value(0.0))
+        assertEquals("$12.34", Fmt.value(12.341))
+        assertEquals("$1.3M", Fmt.value(1_310_000.0))
+        assertEquals("—", Fmt.value(null))
+    }
+
     @Test fun ageRoundsLikeBackend() {
         assertEquals("3 h", Fmt.age(2.6))
         assertEquals("2 days", Fmt.age(47.6))

@@ -38,6 +38,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -48,6 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -67,10 +69,17 @@ fun CheckScreen(onOpen: (String) -> Unit, onScan: () -> Unit, onAbout: () -> Uni
     val recents by store.recents.collectAsState(initial = emptyList())
     var input by rememberSaveable { mutableStateOf("") }
     var hint by rememberSaveable { mutableStateOf<String?>(null) }
+    val keyboard = LocalSoftwareKeyboardController.current
+    // A "paste" shortcut or link found no address in the clipboard: say so here.
+    val requested = CheckRequest.hint.value
+    LaunchedEffect(requested) {
+        if (requested != null) { hint = requested; CheckRequest.hint.value = null }
+    }
 
-    fun submit(text: String) {
+    fun submit(text: String, fromClipboard: Boolean = false) {
+        keyboard?.hide()
         val m = Extract.mint(text)
-        if (m == null) hint = "Paste a Solana token address or a pump.fun / DexScreener / Birdeye link."
+        if (m == null) hint = if (fromClipboard) NO_ADDRESS_IN_CLIPBOARD else "Paste a Solana token address or a pump.fun / DexScreener / Birdeye link."
         else { hint = null; input = ""; onOpen(m) }
     }
 
@@ -101,7 +110,7 @@ fun CheckScreen(onOpen: (String) -> Unit, onScan: () -> Unit, onAbout: () -> Uni
                     IconButton(onClick = {
                         val clip = ctx.getSystemService(ClipboardManager::class.java).primaryClip
                         val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(ctx)?.toString().orEmpty()
-                        if (text.isBlank()) hint = "Your clipboard is empty." else submit(text)
+                        if (text.isBlank()) hint = "Your clipboard is empty." else submit(text, fromClipboard = true)
                     }) { Icon(Icons.Filled.ContentPaste, "Paste and check") }
                 },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -130,6 +139,13 @@ fun CheckScreen(onOpen: (String) -> Unit, onScan: () -> Unit, onAbout: () -> Uni
     }
 }
 
+const val NO_ADDRESS_IN_CLIPBOARD = "Your clipboard doesn't contain a Solana token address."
+
+/** A hint for the Check tab from outside it (the "paste" shortcut or link). */
+object CheckRequest {
+    val hint = mutableStateOf<String?>(null)
+}
+
 private val SAMPLES = listOf(
     "BONK · a well-known meme coin" to "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
     "JUP · Jupiter's token" to "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN",
@@ -140,6 +156,9 @@ private val SAMPLES = listOf(
 @Composable
 private fun MoreWaysCard(onWatchlist: () -> Unit) {
     val ctx = LocalContext.current
+    val store = TailcheckApp.instance.store
+    val scope = rememberCoroutineScope()
+    val tileAdded by store.tileAdded.collectAsState(initial = false)
     SectionCard {
         Text("More ways to check", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(4.dp))
@@ -147,13 +166,15 @@ private fun MoreWaysCard(onWatchlist: () -> Unit) {
         WayRow(Icons.Filled.TextFields, "Select any text", "Long-press an address, then pick \"Check with Tailcheck\" from the menu.")
         if (Build.VERSION.SDK_INT >= 33) {
             WayRow(Icons.Filled.QrCodeScanner, "Quick Settings tile", "Open the scanner from the notification shade.") {
-                TextButton(onClick = { requestAddTile(ctx) }) { Text("Add") }
+                if (tileAdded) TextButton(onClick = {}, enabled = false) { Text("Added ✓") }
+                else TextButton(onClick = { requestAddTile(ctx) { scope.launch { store.setTileAdded() } } }) { Text("Add") }
             }
         } else {
             WayRow(Icons.Filled.QrCodeScanner, "Quick Settings tile", "Edit Quick Settings to add 'Check token'.")
         }
+        // The "Add widget" button lives on the Watchlist tab, next to the tokens it shows.
         WayRow(Icons.Filled.Widgets, "Home-screen widget", "See your watched tokens at a glance.") {
-            TextButton(onClick = onWatchlist) { Text("Watchlist") }
+            TextButton(onClick = onWatchlist) { Text("Set up") }
         }
     }
 }
@@ -171,7 +192,7 @@ private fun WayRow(icon: ImageVector, title: String, body: String, action: (@Com
     }
 }
 
-private fun requestAddTile(ctx: Context) {
+private fun requestAddTile(ctx: Context, onAdded: () -> Unit) {
     if (Build.VERSION.SDK_INT < 33) return
     val sbm = ctx.getSystemService(StatusBarManager::class.java) ?: return
     runCatching {
@@ -182,8 +203,12 @@ private fun requestAddTile(ctx: Context) {
             ContextCompat.getMainExecutor(ctx),
         ) { result ->
             when (result) {
-                StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED -> toast(ctx, "Added. Pull down Quick Settings and tap \"Check token\".")
-                StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED -> toast(ctx, "The \"Check token\" tile is already in Quick Settings.")
+                StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED -> {
+                    onAdded(); toast(ctx, "Added. Pull down Quick Settings and tap \"Check token\".")
+                }
+                StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED -> {
+                    onAdded(); toast(ctx, "The \"Check token\" tile is already in Quick Settings.")
+                }
                 StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_NOT_ADDED -> Unit
                 else -> toast(ctx, "Couldn't add the tile. Edit Quick Settings to add 'Check token'.")
             }

@@ -68,6 +68,7 @@ class Store(private val context: Context) {
     private val kAlerts = stringPreferencesKey("alerts")
     private val kCluster = stringPreferencesKey("cluster")
     private val kOnboarded = stringPreferencesKey("onboarded")
+    private val kTileAdded = stringPreferencesKey("tile_added")
 
     private val watchSer = ListSerializer(WatchItem.serializer())
     private val recentSer = ListSerializer(RecentCheck.serializer())
@@ -81,6 +82,8 @@ class Store(private val context: Context) {
     val alerts: Flow<List<AlertEvent>> = ds.data.map { it.list(kAlerts, alertSer) }
     val cluster: Flow<String> = ds.data.map { it[kCluster] ?: "mainnet" }
     val onboarded: Flow<Boolean> = ds.data.map { it[kOnboarded] == "1" }
+    /** The Quick Settings tile was added (or reported as already added) through the in-app request. */
+    val tileAdded: Flow<Boolean> = ds.data.map { it[kTileAdded] == "1" }
 
     suspend fun watchNow(): List<WatchItem> = watchlist.first()
 
@@ -104,6 +107,9 @@ class Store(private val context: Context) {
 
     suspend fun removeWatch(mint: String) = updateWatch { list -> list.filterNot { it.mint == mint } }
 
+    /** Puts back a removed item with its alert settings (undo). */
+    suspend fun restoreWatch(item: WatchItem) = updateWatch { list -> if (list.any { it.mint == item.mint }) list else list + item }
+
     suspend fun addRecent(r: TokenReport) = ds.edit {
         val list = it.list(kRecent, recentSer).filterNot { c -> c.mint == r.mint }
         val item = RecentCheck(r.mint, r.symbol, r.name, r.imageUrl, r.verdict.level, r.verdict.headline)
@@ -118,4 +124,5 @@ class Store(private val context: Context) {
 
     suspend fun setCluster(c: String) = ds.edit { it[kCluster] = c }
     suspend fun setOnboarded() = ds.edit { it[kOnboarded] = "1" }
+    suspend fun setTileAdded() = ds.edit { it[kTileAdded] = "1" }
 }

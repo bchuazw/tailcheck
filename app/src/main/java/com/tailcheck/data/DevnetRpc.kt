@@ -66,6 +66,7 @@ object DevnetRpc {
             for (item in list) {
                 val o = item.jsonObject
                 val account = o["pubkey"]!!.jsonPrimitive.content
+                val lamportsHeld = o["account"]!!.jsonObject["lamports"]?.jsonPrimitive?.longOrNull
                 val info = o["account"]!!.jsonObject["data"]!!.jsonObject["parsed"]!!.jsonObject["info"]!!.jsonObject
                 val mint = info["mint"]!!.jsonPrimitive.content
                 val amt = info["tokenAmount"]!!.jsonObject
@@ -73,17 +74,17 @@ object DevnetRpc {
                 val ui = amt["uiAmount"]?.jsonPrimitive?.doubleOrNull ?: 0.0
                 val decimals = amt["decimals"]?.jsonPrimitive?.intOrNull
                 if (raw == "0") {
-                    empty += EmptyAccount(account, mint, label)
+                    empty += EmptyAccount(account, mint, label, lamportsHeld)
                 } else {
                     // Devnet tokens have no market, so every balance is a test "dust" balance.
                     tokens += WalletToken(mint, account, label, raw, ui, decimals, symbol = "TEST", name = "Devnet test token", level = "unknown")
-                    dust += DustAccount(account, mint, label, ui, 0.0)
+                    dust += DustAccount(account, mint, label, ui, 0.0, lamportsHeld)
                 }
             }
         }
         return WalletReport(
             owner = owner, cluster = "devnet", sol = lamports / 1e9, tokens = tokens, emptyAccounts = empty,
-            dustAccounts = dust, totalUsd = null, reclaimableSol = (empty.size + dust.size) * RENT_SOL,
+            dustAccounts = dust, totalUsd = null, reclaimableSol = (empty.sumOf { it.lamports ?: (RENT_SOL * 1e9).toLong() } + dust.sumOf { it.lamports ?: (RENT_SOL * 1e9).toLong() }) / 1e9,
             attribution = Attribution(text = "Devnet test mode: balances read from Solana devnet", url = "https://solana.com/docs/core/clusters"),
         )
     }

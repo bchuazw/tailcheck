@@ -3,6 +3,7 @@ package com.tailcheck
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
@@ -43,12 +44,15 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -58,7 +62,9 @@ import com.solanamobile.seekerconnect.compose.SeekerConnectDialogs
 import com.tailcheck.data.Extract
 import com.tailcheck.ui.AboutScreen
 import com.tailcheck.ui.Caption
+import com.tailcheck.ui.CheckRequest
 import com.tailcheck.ui.CheckScreen
+import com.tailcheck.ui.NO_ADDRESS_IN_CLIPBOARD
 import com.tailcheck.ui.RadarScreen
 import com.tailcheck.ui.ScanScreen
 import com.tailcheck.ui.TokenScreen
@@ -75,11 +81,14 @@ class MainActivity : ComponentActivity() {
     /** A "paste" link or shortcut is waiting: Android 10+ only lets a focused app read the clipboard. */
     private var pendingPaste = false
 
+    /** The pending target came from outside the app (see [handle]). */
+    private var pendingExternal = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         // On recreation (rotation, process restore) the launch intent was already handled.
-        if (savedInstanceState == null) handle(intent)
+        if (savedInstanceState == null) handle(intent, launch = true)
         val app = application as TailcheckApp
         setContent {
             TailcheckTheme {
@@ -89,7 +98,7 @@ class MainActivity : ComponentActivity() {
                 when (onboarded) {
                     null -> Unit
                     false -> Onboarding { scope.launch { app.store.setOnboarded() } }
-                    true -> AppRoot(pending.value) { pending.value = null }
+                    true -> AppRoot(pending.value, external = { pendingExternal }, onLeave = { finish() }) { pending.value = null }
                 }
                 SeekerConnectDialogs(app.wallet.dialogs)
             }
@@ -110,11 +119,18 @@ class MainActivity : ComponentActivity() {
     private fun resolvePaste() {
         pendingPaste = false
         val clip = getSystemService(android.content.ClipboardManager::class.java)?.primaryClip
-        pending.value = Extract.mint(clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString())?.let { "token/$it" } ?: "check"
+        val mint = Extract.mint(clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString())
+        // No address: land on Check with a hint rather than a token screen that can only fail.
+        if (mint == null) CheckRequest.hint.value = NO_ADDRESS_IN_CLIPBOARD
+        pending.value = mint?.let { "token/$it" } ?: "check"
     }
 
-    private fun handle(intent: Intent?) {
+    private fun handle(intent: Intent?, launch: Boolean = false) {
         intent ?: return
+        // Shared or selected text always comes from another app; a link, notification or widget tap
+        // only when it is what started Tailcheck. Back from that token screen then returns there.
+        pendingExternal = intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_PROCESS_TEXT ||
+            (launch && intent.action == Intent.ACTION_VIEW)
         val target = when (intent.action) {
             Intent.ACTION_SEND -> Extract.mint(intent.getStringExtra(Intent.EXTRA_TEXT))?.let { "token/$it" }
             Intent.ACTION_PROCESS_TEXT -> Extract.mint(intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString())?.let { "token/$it" }
@@ -152,23 +168,30 @@ private val tabs = listOf(
 )
 
 @Composable
-private fun AppRoot(pending: String?, consumed: () -> Unit) {
+private fun AppRoot(pending: String?, external: () -> Boolean, onLeave: () -> Unit, consumed: () -> Unit) {
     val nav = rememberNavController()
+    // Back-stack id of a token screen opened from another app: back from it returns to that app.
+    var externalEntry by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(pending) {
         if (pending != null) {
             when {
-                pending.startsWith("token/") || pending == "scan" -> nav.navigate(pending) { launchSingleTop = true }
+                pending.startsWith("token/") || pending == "scan" -> {
+                    // Opened over a clean Check tab, never on top of another tab's screens.
+                    nav.navigate(pending) { popUpTo(nav.graph.findStartDestination().id); launchSingleTop = true }
+                    externalEntry = if (pending.startsWith("token/") && external()) nav.currentBackStackEntry?.id else null
+                }
                 pending.startsWith("wallet/") -> {
                     WalletLookupRequest.address.value = pending.removePrefix("wallet/")
-                    nav.navigate("wallet") { popUpTo("check"); launchSingleTop = true }
+                    go(nav, "wallet")
                 }
-                else -> nav.navigate(pending) { popUpTo("check"); launchSingleTop = true }
+                else -> go(nav, pending)
             }
             consumed()
         }
     }
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route
+    val leaveApp = externalEntry != null && entry?.id == externalEntry
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
@@ -200,20 +223,34 @@ private fun AppRoot(pending: String?, consumed: () -> Unit) {
                 composable("token/{mint}") { e ->
                     TokenScreen(
                         e.arguments?.getString("mint").orEmpty(),
-                        onBack = { if (!nav.popBackStack()) go(nav, "check") },
+                        onBack = {
+                            if (e.id == externalEntry) { externalEntry = null; onLeave() }
+                            else if (!nav.popBackStack()) go(nav, "check")
+                        },
                         onAbout = { nav.navigate("about") },
                         onLookupWallet = { a -> WalletLookupRequest.address.value = a; go(nav, "wallet") },
                     )
                 }
             }
+            // After NavHost, so it takes precedence over the NavHost's own back handling.
+            BackHandler(enabled = leaveApp) { externalEntry = null; onLeave() }
         }
     }
 }
 
-private fun go(nav: NavHostController, route: String) = nav.navigate(route) {
-    popUpTo("check") { saveState = true }
-    launchSingleTop = true
-    restoreState = true
+/**
+ * Shows a tab's root screen. No saved per-tab stacks: those brought back stale screens (a token
+ * error or another tab) when a link had pushed screens onto the Check tab.
+ */
+private fun go(nav: NavHostController, route: String) {
+    if (nav.currentDestination?.route == route) {
+        nav.popBackStack(route, inclusive = false)
+        return
+    }
+    nav.navigate(route) {
+        popUpTo(nav.graph.findStartDestination().id) { inclusive = false }
+        launchSingleTop = true
+    }
 }
 
 @Composable

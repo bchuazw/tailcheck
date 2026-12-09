@@ -64,8 +64,8 @@ Example (BONK, live, trimmed):
   "verdict": {
     "level": "low", "riskScore": 0, "headline": "Lower risk: no red flags found",
     "reasons": [
-      { "code": "MINT_REVOKED", "severity": "good", "title": "Supply is fixed", "detail": "Nobody can create new tokens, so your share cannot be diluted by surprise minting." },
-      { "code": "LIQUIDITY_DEEP", "severity": "good", "title": "Deep liquidity", "detail": "$1.3M is available to trade against, so normal-sized trades barely move the price." }
+      { "code": "MINT_REVOKED", "severity": "good", "title": "Supply is fixed", "detail": "Nobody can create new tokens, so your share cannot be diluted by surprise minting.", "points": 0 },
+      { "code": "LIQUIDITY_DEEP", "severity": "good", "title": "Deep liquidity", "detail": "$1.3M is available to trade against, so normal-sized trades barely move the price.", "points": -5 }
     ]
   },
   "chart": { "range": "1d", "points": [[1796717700, 0.0000019350769608], [1796718600, 0.0000019306715791]] },
@@ -87,10 +87,13 @@ Field notes:
   pools have fewer points; if the main pool has < 24 points the next most-traded pool is tried.
 - `devHoldingPct`, `gtScore`, `gtVerified`, `coingeckoCoinId` may be `null`.
 - `verdict.reasons` are ordered bad, warn, good.
+- `verdict.reasons[].points` = the points that reason added to the risk score (negative for good
+  signs, `0` when it does not change the score; see the table in section 9). `riskScore` is the sum
+  of all `points`, clamped to 0–100.
 - Partial data: if CoinGecko's token info call fails (an error, not a 404), the holder, top-10,
   honeypot, dev-holding and GT-score checks are missing. The verdict then gets a `warn` reason
   `{ "code": "DATA_PARTIAL", "title": "Some checks unavailable", "detail": "CoinGecko did not return
-  holder and honeypot data this time, so this verdict is incomplete. Refresh in a minute." }`, its
+  holder and honeypot data this time, so this verdict is incomplete. Refresh in a minute.", "points": 0 }`, its
   level is raised to at least `caution` (never `low`; `high` / `unknown` stay), the response is
   cached only 15 s, and it is not shared with watch / radar / wallet as a full verdict. The app can
   detect it with `verdict.reasons.some(r => r.code === "DATA_PARTIAL")` and offer a refresh.
@@ -132,7 +135,9 @@ Cache API is not available on `*.workers.dev`), so a different Worker instance m
 Top ~20 Solana pools (CoinGecko `trending_pools` / `new_pools`), one row per token. Cached 3
 minutes. Additive fields: `poolAddress`, `dex`, `levelSource`. `ageHours` is the listed pool's age.
 
-- `levelSource: "full"`: the level of the last complete `/v1/token` check (same rules as watch).
+- `levelSource: "full"`: the level and headline of the last complete `/v1/token` check (same rules
+  as watch), both from that one check. A full check made after the list was cached still applies,
+  so a row always matches its token page.
 - `levelSource: "lite"`: the verdict engine run on the token's market data plus its CoinGecko info
   (holders, top-10, authorities, honeypot, GT score), but without the 7-day holders trend, so it can
   still differ slightly from a later full check.
