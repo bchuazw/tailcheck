@@ -6,6 +6,8 @@ import android.content.ComponentName
 import android.content.Context
 import android.graphics.drawable.Icon as TileIcon
 import android.os.Build
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -30,7 +32,9 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -42,6 +46,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -52,13 +57,18 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.tailcheck.R
 import com.tailcheck.ScanTileService
 import com.tailcheck.TailcheckApp
+import com.tailcheck.data.Api
 import com.tailcheck.data.Extract
 import com.tailcheck.data.RecentCheck
+import com.tailcheck.data.SearchResult
+import com.tailcheck.data.attempt
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -76,11 +86,48 @@ fun CheckScreen(onOpen: (String) -> Unit, onScan: () -> Unit, onAbout: () -> Uni
         if (requested != null) { hint = requested; CheckRequest.hint.value = null }
     }
 
+    // Name / ticker search: what the field holds when it isn't an address or a link.
+    val query = input.trim().removePrefix("$").trim()
+    // A link without an address isn't a name to search for.
+    val isQuery = Extract.mint(input) == null && query.length in 2..40 && !query.contains('/')
+    var results by remember { mutableStateOf<List<SearchResult>?>(null) }
+    var resultsFor by remember { mutableStateOf<String?>(null) }
+    var searching by remember { mutableStateOf(false) }
+    var searchError by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(query, isQuery) {
+        searching = false
+        if (!isQuery) { results = null; resultsFor = null; searchError = null; return@LaunchedEffect }
+        if (resultsFor == query) return@LaunchedEffect
+        delay(400)
+        searching = true; searchError = null
+        attempt { Api.search(query) }
+            .onSuccess { results = it.results; resultsFor = query }
+            .onFailure { results = null; resultsFor = null; searchError = it.message ?: "Search isn't available right now." }
+        searching = false
+    }
+
     fun submit(text: String, fromClipboard: Boolean = false) {
         keyboard?.hide()
         val m = Extract.mint(text)
-        if (m == null) hint = if (fromClipboard) NO_ADDRESS_IN_CLIPBOARD else "Paste a Solana token address or a pump.fun / DexScreener / Birdeye link."
-        else { hint = null; input = ""; onOpen(m) }
+        val q = text.trim().removePrefix("$").trim()
+        when {
+            m != null -> { hint = null; input = ""; onOpen(m) }
+            fromClipboard -> hint = NO_ADDRESS_IN_CLIPBOARD
+            q.length < 2 -> hint = "Paste a Solana token address or link, or type a token name like BONK."
+            // A name: open the top search result.
+            else -> scope.launch {
+                val list = if (resultsFor == q && results != null) results!! else {
+                    searching = true
+                    val res = attempt { Api.search(q) }
+                    searching = false
+                    res.onFailure { hint = it.message ?: "Search isn't available right now." }
+                    res.getOrNull()?.results?.also { results = it; resultsFor = q } ?: return@launch
+                }
+                val top = list.firstOrNull()
+                if (top == null) hint = "No Solana token found for \"$q\"."
+                else { hint = null; input = ""; onOpen(top.mint) }
+            }
+        }
     }
 
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -104,7 +151,7 @@ fun CheckScreen(onOpen: (String) -> Unit, onScan: () -> Unit, onAbout: () -> Uni
                 onValueChange = { input = it; hint = null },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
-                placeholder = { Text("Token address or link") },
+                placeholder = { Text("Paste an address or link, or type a name like BONK", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 leadingIcon = { Icon(Icons.Filled.Search, null) },
                 trailingIcon = {
                     IconButton(onClick = {
@@ -118,9 +165,28 @@ fun CheckScreen(onOpen: (String) -> Unit, onScan: () -> Unit, onAbout: () -> Uni
                 shape = RoundedCornerShape(16.dp),
             )
             hint?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp)) }
+            if (isQuery) {
+                Spacer(Modifier.height(8.dp))
+                val shown = results.takeIf { resultsFor == query }
+                when {
+                    searching && shown == null -> Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 6.dp)) {
+                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(8.dp))
+                        Caption("Searching Solana tokens for \"$query\"…")
+                    }
+                    searchError != null -> Caption(searchError!!)
+                    shown != null && shown.isEmpty() -> Caption("No Solana token found for \"$query\". Try the ticker, or paste its address.")
+                    shown != null -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        shown.forEach { res -> SearchRow(res, shown) { keyboard?.hide(); input = ""; onOpen(res.mint) } }
+                        Caption("Search results: CoinGecko. Tap one to run the full check.", Modifier.padding(top = 2.dp))
+                    }
+                }
+            }
             if (input.isNotBlank()) {
                 Spacer(Modifier.height(8.dp))
-                FilledTonalButton(onClick = { submit(input) }, modifier = Modifier.fillMaxWidth()) { Text("Check token") }
+                FilledTonalButton(onClick = { submit(input) }, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (isQuery) "Check the top result" else "Check token")
+                }
             }
             Spacer(Modifier.height(10.dp))
             MoreWaysCard(onWatchlist)
@@ -135,7 +201,51 @@ fun CheckScreen(onOpen: (String) -> Unit, onScan: () -> Unit, onAbout: () -> Uni
             }
         }
         items(recents, key = { it.mint }) { RecentRow(it) { onOpen(it.mint) } }
+        // The examples stay reachable once there are recent checks, as a compact row.
+        if (recents.isNotEmpty()) item {
+            Text("Try one", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 6.dp))
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SAMPLES.forEach { (label, mint) ->
+                    SuggestionChip(onClick = { onOpen(mint) }, label = { Text(label.substringBefore(" · "), maxLines = 1) })
+                }
+            }
+        }
         item { Spacer(Modifier.height(16.dp)) }
+    }
+}
+
+@Composable
+private fun SearchRow(r: SearchResult, all: List<SearchResult>, onClick: () -> Unit) {
+    SectionCard(onClick = onClick) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TokenAvatar(r.imageUrl, r.symbol, 36.dp, mint = r.mint)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(r.symbol?.let { "$" + it } ?: Extract.short(r.mint), fontWeight = FontWeight.SemiBold, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    Spacer(Modifier.width(6.dp))
+                    Text(r.name.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                }
+                Spacer(Modifier.height(4.dp))
+                when {
+                    r.copycat -> {
+                        // Name the real one's ticker as CoinGecko lists it.
+                        val real = all.firstOrNull { it.listed && !it.copycat && it.symbol.equals(r.symbol, ignoreCase = true) }?.symbol ?: r.symbol
+                        TagChip("Copycat — not the listed $" + (real ?: "token"), riskColor("high"))
+                    }
+                    r.listed -> TagChip("Listed on CoinGecko", riskColor("low"))
+                    else -> TagChip("Not listed on CoinGecko", riskColor(null))
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            Column(horizontalAlignment = Alignment.End) {
+                Caption("Liquidity")
+                Text(Fmt.value(r.liquidityUsd), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+            }
+        }
     }
 }
 
@@ -150,6 +260,7 @@ private val SAMPLES = listOf(
     "BONK · a well-known meme coin" to "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
     "JUP · Jupiter's token" to "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN",
     "SKR · Seeker's token" to "SKRbvo6Gf7GondiT3BbTfuRDPqLWei4j2Qy2NPGZhW3",
+    "A copycat BONK · same name, different token" to "BonkUg9t46HnxF4erZzmnB4Ae6oEcDS4V66zqUoUhwWY",
 )
 
 /** Share, text selection, the Quick Settings tile and the widget: the ways to check without opening the app. */
@@ -163,7 +274,7 @@ private fun MoreWaysCard(onWatchlist: () -> Unit) {
         Text("More ways to check", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(4.dp))
         WayRow(Icons.Filled.Share, "Share from any app", "In X, Telegram, Phantom or your browser, tap Share and pick Tailcheck.")
-        WayRow(Icons.Filled.TextFields, "Select any text", "Long-press an address, then pick \"Check with Tailcheck\" from the menu.")
+        WayRow(Icons.Filled.TextFields, "Select any text", "Long-press any address, tap ⋮ in the menu that appears, then Check with Tailcheck.")
         if (Build.VERSION.SDK_INT >= 33) {
             WayRow(Icons.Filled.QrCodeScanner, "Quick Settings tile", "Open the scanner from the notification shade.") {
                 if (tileAdded) TextButton(onClick = {}, enabled = false) { Text("Added ✓") }
@@ -231,10 +342,11 @@ private fun RecentRow(c: RecentCheck, onClick: () -> Unit) {
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(c.symbol?.let { "$$it" } ?: Extract.short(c.mint), fontWeight = FontWeight.SemiBold)
-                Caption(headlineDetail(c.headline) ?: (c.name ?: ""))
+                val young = c.young && c.level == "low"
+                Caption((if (young) YOUNG_SUBLINE else headlineDetail(c.headline) ?: (c.name ?: "")), maxLines = 2)
             }
             Column(horizontalAlignment = Alignment.End) {
-                RiskPill(c.level)
+                RiskPill(c.level, young = c.young)
                 Spacer(Modifier.height(4.dp))
                 Caption(Fmt.ago(c.at))
             }

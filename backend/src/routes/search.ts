@@ -169,6 +169,22 @@ export async function getSearch(env: Env, rawQ: string | null, ctx?: ExecutionCo
         priceUsd: t.priceUsd,
         copycat: false,
       }));
+      // A pool's reserve_in_usd can be wildly inflated for copycats (thin pools priced off a famous
+      // ticker), so every result's liquidity and price come from the token-level figures that the
+      // token page also uses (one cached simple-price call for all mints).
+      const all = [...new Set([...listed, ...onchain].map((r) => r.mint))];
+      if (all.length) {
+        const sp = await cg.simplePrice(env, all, ctx).catch(() => null);
+        const a = sp?.data?.attributes;
+        if (a) {
+          for (const r of [...listed, ...onchain]) {
+            const liq = num(a.total_reserve_in_usd?.[r.mint]);
+            const price = num(a.token_prices?.[r.mint]);
+            if (liq !== null) r.liquidityUsd = round(liq);
+            if (price !== null) r.priceUsd = price;
+          }
+        }
+      }
       return { query: q, results: rankResults(listed, onchain), updatedAt: new Date().toISOString(), attribution: attribution(env) };
     },
     ctx,

@@ -132,6 +132,8 @@ fun RadarScreen(onOpen: (String) -> Unit) {
 
 @Composable
 private fun RadarRow(p: RadarPool, onClick: () -> Unit) {
+    // Radar rows have no listing info: a "low" pool under 90 days old is a young token.
+    val young = p.level == "low" && (p.ageHours ?: 0.0) < 90 * 24
     SectionCard(onClick = onClick) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             TokenAvatar(p.imageUrl, p.symbol, 40.dp, mint = p.mint)
@@ -143,10 +145,10 @@ private fun RadarRow(p: RadarPool, onClick: () -> Unit) {
                     Spacer(Modifier.width(8.dp))
                     RiskDot(p.level, 8.dp, describe = false)
                     Spacer(Modifier.width(4.dp))
-                    Text(riskLabel(p.level), style = MaterialTheme.typography.labelSmall, color = riskColor(p.level), maxLines = 1)
+                    Text(riskLabel(p.level, young), style = MaterialTheme.typography.labelSmall, color = riskColor(p.level), maxLines = 1)
                 }
                 Text(
-                    headlineDetail(p.headline) ?: riskLabel(p.level), style = MaterialTheme.typography.bodySmall,
+                    if (young) YOUNG_SUBLINE else fixPlurals(headlineDetail(p.headline) ?: riskLabel(p.level)), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 Caption("Liq ${Fmt.value(p.liquidityUsd)} · Vol ${Fmt.value(p.volume24hUsd)} · ${Fmt.age(p.ageHours)} old")

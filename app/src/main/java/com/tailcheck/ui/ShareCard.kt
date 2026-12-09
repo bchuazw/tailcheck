@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.FileProvider
 import com.tailcheck.data.Extract
 import com.tailcheck.data.TokenReport
+import com.tailcheck.data.isYoungLowRisk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -34,8 +35,11 @@ object ShareCard {
         }
         val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".files", file)
         val text = buildString {
-            append("${riskLabel(r.verdict.level)}: \$${r.symbol ?: "token"} — ${r.verdict.headline}\n")
-            append("Checked with Tailcheck (data: CoinGecko) · ${r.mint}")
+            // "High risk: Dog Think ($5K) — 3 red flags, 3 warnings · checked with Tailcheck": the level once.
+            append("${riskLabel(r.verdict.level, r.isYoungLowRisk())}: ${displayName(r)}")
+            shareDetail(r)?.let { append(" — ").append(it.replaceFirstChar { c -> c.lowercaseChar() }) }
+            append(" · checked with Tailcheck\n")
+            append(r.mint).append(" · data: CoinGecko")
         }
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "image/png"
@@ -45,6 +49,21 @@ object ShareCard {
         }
         ctx.startActivity(Intent.createChooser(send, "Share verdict").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
+
+    /** "Dog Think ($5K)", or just "$5K" / the name when one is missing. */
+    private fun displayName(r: TokenReport): String {
+        val name = r.name?.takeIf { it.isNotBlank() }
+        val sym = r.symbol?.takeIf { it.isNotBlank() }?.let { "\$$it" }
+        return when {
+            name != null && sym != null -> "$name ($sym)"
+            else -> name ?: sym ?: "this token"
+        }
+    }
+
+    /** The headline without its level prefix ("3 red flags, 3 warnings"), so the level isn't said twice. */
+    private fun shareDetail(r: TokenReport): String? =
+        if (r.isYoungLowRisk()) "no red flags yet, but it has little history"
+        else headlineDetail(r.verdict.headline)?.let { fixPlurals(it) }
 
     fun render(r: TokenReport): Bitmap {
         val w = 1080; val h = 1350
@@ -68,13 +87,18 @@ object ShareCard {
         p.color = Color.rgb(61, 220, 151)
         c.drawCircle(96f, 110f, 22f, p)
         c.drawText("Tailcheck", 134f, 126f, title)
-        c.drawText("\$" + (r.symbol ?: "TOKEN"), 60f, 240f, big)
-        c.drawText(Fmt.usd(r.priceUsd) + "  ·  " + Fmt.pct(r.change24hPct) + " 24h", 60f + big.measureText("\$" + (r.symbol ?: "TOKEN")) + 30f, 232f, mid)
+        // Name first, ticker and price on the line below.
+        val name = r.name?.takeIf { it.isNotBlank() } ?: ("\$" + (r.symbol ?: "TOKEN"))
+        val sym = r.symbol?.takeIf { it.isNotBlank() && r.name?.isNotBlank() == true }?.let { "\$$it  ·  " }.orEmpty()
+        big.textSize = if (big.measureText(name) > w - 120f) 92f * (w - 120f) / big.measureText(name) else 92f
+        c.drawText(name, 60f, 220f, big)
+        c.drawText(sym + Fmt.usd(r.priceUsd) + "  ·  " + Fmt.pct(r.change24hPct) + " 24h", 60f, 278f, mid)
 
-        c.drawText(riskLabel(r.verdict.level).uppercase(), 110f, 410f, lvl)
+        c.drawText(riskLabel(r.verdict.level, r.isYoungLowRisk()).uppercase(), 110f, 410f, lvl)
         if (r.verdict.level != "unknown") c.drawText("Risk ${r.verdict.riskScore}/100", 110f, 470f, mid)
         var y = 520f
-        y = drawWrapped(c, r.verdict.headline, body.apply { typeface = Typeface.DEFAULT_BOLD }, 110f, y, w - 220) + 24f
+        val detail = shareDetail(r)?.replaceFirstChar { it.uppercaseChar() } ?: r.verdict.headline
+        y = drawWrapped(c, detail, body.apply { typeface = Typeface.DEFAULT_BOLD }, 110f, y, w - 220) + 24f
         body.typeface = Typeface.DEFAULT
         val order = mapOf("bad" to 0, "warn" to 1, "good" to 2)
         r.verdict.reasons.sortedBy { order[it.severity] ?: 3 }.take(4).forEach { reason ->
@@ -82,7 +106,7 @@ object ShareCard {
             body.color = when (reason.severity) { "bad" -> riskColorDark("high").toArgb(); "good" -> riskColorDark("low").toArgb(); else -> riskColorDark("caution").toArgb() }
             c.drawText(mark, 110f, y + 40f, body)
             body.color = Color.rgb(241, 245, 249)
-            y = drawWrapped(c, reason.title, body, 160f, y, w - 280) + 18f
+            y = drawWrapped(c, fixPlurals(reason.title), body, 160f, y, w - 280) + 18f
         }
 
         c.drawText("Liquidity ${Fmt.value(r.liquidityUsd)}   ·   Holders ${Fmt.count(r.holders?.count)}   ·   Pool ${Fmt.age(r.pool?.ageHours)}", 60f, 1200f, mid)

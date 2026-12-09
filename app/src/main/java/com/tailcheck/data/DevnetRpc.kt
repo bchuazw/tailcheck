@@ -1,6 +1,9 @@
 package com.tailcheck.data
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -18,6 +21,8 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
+import java.io.InterruptedIOException
+import java.net.SocketTimeoutException
 import java.util.concurrent.TimeUnit
 
 /**
@@ -37,17 +42,30 @@ object DevnetRpc {
         val body = buildJsonObject {
             put("jsonrpc", "2.0"); put("id", 1); put("method", method); put("params", params)
         }.toString()
-        try {
-            client.newCall(Request.Builder().url(URL).post(body.toRequestBody("application/json".toMediaType())).build()).execute().use { r ->
-                val text = r.body?.string().orEmpty()
-                if (!r.isSuccessful) throw ApiException(r.code, "Devnet is busy right now. Try again in a moment.")
-                val o = Api.json.parseToJsonElement(text).jsonObject
-                o["error"]?.let { throw ApiException(502, "Devnet error: " + (it.jsonObject["message"]?.jsonPrimitive?.content ?: "unknown")) }
-                o
+        var attempt = 0
+        while (true) {
+            try {
+                return@withContext client.newCall(Request.Builder().url(URL).post(body.toRequestBody("application/json".toMediaType())).build()).execute().use { r ->
+                    val text = r.body?.string().orEmpty()
+                    if (!r.isSuccessful) throw ApiException(r.code, "Devnet is busy right now. Try again in a moment.")
+                    val o = Api.json.parseToJsonElement(text).jsonObject
+                    o["error"]?.let { throw ApiException(502, "Devnet error: " + (it.jsonObject["message"]?.jsonPrimitive?.content ?: "unknown")) }
+                    o
+                }
+            } catch (e: IOException) {
+                // Same as Api.call: a screen that left cancels the call, which is not a connection problem.
+                ensureActive()
+                if (e is InterruptedIOException && e !is SocketTimeoutException && e.message != "timeout") throw CancellationException("Request cancelled")
+                // Back from the wallet app the pooled connection is often stale: drop it and retry first.
+                if (attempt++ < 2) {
+                    client.connectionPool.evictAll()
+                    delay(400L * attempt)
+                    continue
+                }
+                throw ApiException(0, "No connection. Check your internet and try again.")
             }
-        } catch (e: IOException) {
-            throw ApiException(0, "No connection. Check your internet and try again.")
         }
+        @Suppress("UNREACHABLE_CODE") JsonObject(emptyMap())
     }
 
     /**

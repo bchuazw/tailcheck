@@ -229,6 +229,7 @@ private fun AppRoot(pending: String?, external: () -> Boolean, onLeave: () -> Un
                         },
                         onAbout = { nav.navigate("about") },
                         onLookupWallet = { a -> WalletLookupRequest.address.value = a; go(nav, "wallet") },
+                        onOpenToken = open,
                     )
                 }
             }
@@ -262,7 +263,7 @@ private fun Onboarding(onDone: () -> Unit) {
             Icon(Icons.Filled.Shield, null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(32.dp))
         }
         Spacer(Modifier.height(20.dp))
-        Text("Tailcheck", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+        Text("Tailcheck", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
         Text("Know what you're buying on Solana.", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(28.dp))
         Feature(Icons.Filled.QrCodeScanner, "Check any token in seconds", "Scan a QR, paste a link or share from any app. Get a plain-language risk verdict.")
@@ -286,7 +287,7 @@ private fun Feature(icon: ImageVector, title: String, body: String) {
         Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
         Spacer(Modifier.width(14.dp))
         Column {
-            Text(title, fontWeight = FontWeight.SemiBold)
+            Text(title, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onBackground)
             Caption(body)
         }
     }

@@ -20,6 +20,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AcUnit
+import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Report
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.ui.text.style.TextOverflow
+import com.tailcheck.data.Threat
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CleaningServices
@@ -90,7 +97,14 @@ object WalletLookupRequest {
     val address = MutableStateFlow<String?>(null)
 }
 
-private data class ReclaimResult(val sol: String, val sigs: List<String>, val skipped: Int, val burnSkipped: Boolean = false)
+private data class ReclaimResult(
+    val sol: String,
+    val sigs: List<String>,
+    val skipped: Int,
+    val burnSkipped: Boolean = false,
+    val revoked: Int = 0,
+    val reclaimed: Double = 0.0,
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -115,6 +129,8 @@ fun WalletScreen(onOpen: (String) -> Unit) {
     // Non-null while a clean-up is being built or signed: the step to show.
     var cleanupStep by remember { mutableStateOf<String?>(null) }
     var result by remember { mutableStateOf<ReclaimResult?>(null) }
+    // The security fix waiting for confirmation.
+    var fixPlan by remember { mutableStateOf<FixPlan?>(null) }
     var lookup by rememberSaveable { mutableStateOf<String?>(null) }
     var lookupInput by rememberSaveable { mutableStateOf("") }
     val shown = lookup ?: address
@@ -177,6 +193,8 @@ fun WalletScreen(onOpen: (String) -> Unit) {
                         Spacer(Modifier.width(6.dp))
                         Text("Devnet test mode", color = amber, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                     }
+                    Spacer(Modifier.height(4.dp))
+                    Caption(DEVNET_EXPLAINER)
                 }
             }
             if (shown == null) {
@@ -282,6 +300,28 @@ fun WalletScreen(onOpen: (String) -> Unit) {
                                 }
                             }
                         }
+                        // Security sweep: old approvals, trap tokens, frozen balances and spam airdrops in the connected wallet.
+                        if (r.threats.isNotEmpty() && !viewingOther && address != null && address == r.owner) item {
+                            val dust = r.dustAccounts.map { it.account }.toSet()
+                            // Spam is burned only when the proxy listed it as dust (the $2 burn guard applies to the rest).
+                            val burn = r.threats.filter { it.kind == "spam" && it.account in dust }.map { it.account }.distinct()
+                            // Closing an account also removes its approval, so don't revoke what is being burned.
+                            val revoke = r.threats.filter { it.kind == "delegate" }.map { it.account }.distinct().filterNot { it in burn }
+                            val n = revoke.size + burn.size
+                            SectionCard {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Filled.Security, null, tint = riskColor("high"))
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text("Security sweep", fontWeight = FontWeight.SemiBold)
+                                        Caption(plural(r.threats.size, "thing", "things") + " in your wallet need${if (r.threats.size == 1) "s" else ""} a look")
+                                    }
+                                    if (n > 0) Button(onClick = { fixPlan = FixPlan(revoke, burn) }, enabled = step == null) { Text("Fix $n") }
+                                }
+                                Spacer(Modifier.height(6.dp))
+                                r.threats.forEach { t -> ThreatRow(t, burnable = t.account in dust) }
+                            }
+                        }
                         if (reclaimable > 0 && !viewingOther && address != null && address == r.owner) item {
                             val canClean = step == null
                             SectionCard(onClick = { showCleanup = true }, enabled = canClean) {
@@ -290,7 +330,8 @@ fun WalletScreen(onOpen: (String) -> Unit) {
                                     Spacer(Modifier.width(12.dp))
                                     Column(Modifier.weight(1f)) {
                                         Text("Reclaim up to ${Fmt.sol(r.reclaimableSol ?: reclaimable * RENT_PER_ACCOUNT)}", fontWeight = FontWeight.SemiBold)
-                                        Caption("${r.emptyAccounts.size} empty and ${r.dustAccounts.size} worthless token accounts are holding your SOL as rent.")
+                                        val n = r.emptyAccounts.size + r.dustAccounts.size
+                                        Caption("${r.emptyAccounts.size} empty and ${r.dustAccounts.size} worthless token ${if (n == 1) "account is" else "accounts are"} holding your SOL as rent.")
                                     }
                                     Button(onClick = { showCleanup = true }, enabled = canClean) { Text("Clean up") }
                                 }
@@ -325,7 +366,7 @@ fun WalletScreen(onOpen: (String) -> Unit) {
                                                 app.store.addWatch(TokenReport(mint = t.mint, symbol = t.symbol, name = t.name, imageUrl = t.imageUrl,
                                                     priceUsd = t.priceUsd, verdict = Verdict(level = t.level ?: "unknown")), levelSource = null)
                                             }
-                                            toast(ctx, "Watching ${risky.size} tokens")
+                                            toast(ctx, "Watching " + plural(risky.size, "token", "tokens"))
                                         }
                                     }) { Text("Watch all") }
                                 }
@@ -335,8 +376,13 @@ fun WalletScreen(onOpen: (String) -> Unit) {
                         if (r.tokens.isEmpty()) item {
                             SectionCard {
                                 Text("No tokens here yet", fontWeight = FontWeight.SemiBold)
-                                Caption(if (cluster == "devnet") "This wallet holds no tokens on devnet. Switch to Mainnet to see real holdings."
-                                    else "This wallet holds no tokens on mainnet. Check a token from the Check tab, or look up another wallet below.")
+                                if (cluster == "devnet") {
+                                    Caption("This wallet holds no tokens on devnet.")
+                                    Spacer(Modifier.height(8.dp))
+                                    OutlinedButton(onClick = { scope.launch { app.store.setCluster("mainnet") } }) {
+                                        Text("Switch to Mainnet to see real holdings")
+                                    }
+                                } else Caption("This wallet holds no tokens on mainnet. Check a token from the Check tab, or look up another wallet below.")
                             }
                         }
                         items(r.tokens.sortedByDescending { it.valueUsd ?: 0.0 }, key = { it.account }) { t ->
@@ -346,7 +392,12 @@ fun WalletScreen(onOpen: (String) -> Unit) {
                                     TokenAvatar(t.imageUrl, t.symbol, 38.dp, mint = t.mint)
                                     Spacer(Modifier.width(12.dp))
                                     Column(Modifier.weight(1f)) {
-                                        Text(t.symbol?.let { "$$it" } ?: Extract.short(t.mint), fontWeight = FontWeight.SemiBold)
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(t.symbol?.let { "$$it" } ?: Extract.short(t.mint), fontWeight = FontWeight.SemiBold, maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                                            // A Token-2022 trap (e.g. the creator can take the tokens back).
+                                            if (t.traps.isNotEmpty()) { Spacer(Modifier.width(6.dp)); TagChip("Trap", riskColor("high")) }
+                                        }
                                         Caption("${Fmt.amount(t.uiAmount)} · ${Fmt.usd(t.priceUsd)}")
                                     }
                                     Column(horizontalAlignment = Alignment.End) {
@@ -376,15 +427,12 @@ fun WalletScreen(onOpen: (String) -> Unit) {
                 ) {
                     val devnet = cluster == "devnet"
                     Text(
-                        "Network: ${if (devnet) "Devnet" else "Mainnet"} · ",
-                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                        if (devnet) "Switch to mainnet" else "Switch to devnet (testing)",
-                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
+                        if (devnet) "Back to mainnet (real tokens)" else "Developer: try with test tokens (devnet)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (devnet) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.clip(RoundedCornerShape(8.dp))
                             .clickable { scope.launch { app.store.setCluster(if (devnet) "mainnet" else "devnet") } }
-                            .padding(horizontal = 4.dp, vertical = 10.dp),
+                            .padding(horizontal = 8.dp, vertical = 12.dp),
                     )
                 }
             }
@@ -394,57 +442,97 @@ fun WalletScreen(onOpen: (String) -> Unit) {
     }
 
     val r = report
+    /** Builds, signs and sends a clean-up / security fix: close empty accounts, burn+close junk, revoke approvals. */
+    val runReclaim = { close: List<String>, burn: List<String>, revoke: List<String> ->
+        val rep = r
+        if (rep != null) scope.launch {
+            cleanupStep = "Preparing transactions…"
+            try {
+                val snap = if (cluster == "devnet") com.tailcheck.data.DevnetRpc.snapshot(close + burn + revoke) else null
+                val req = ReclaimRequest(rep.owner, cluster, close, burn, snap, revoke = revoke)
+                var burnSkipped = false
+                val build = try {
+                    Api.buildReclaim(req)
+                } catch (e: ApiException) {
+                    // Burning needs prices; when they're unavailable, still close empty accounts and revoke approvals.
+                    if (e.status == 503 && e.code == "prices_unavailable" && burn.isNotEmpty() && (close.isNotEmpty() || revoke.isNotEmpty())) {
+                        burnSkipped = true
+                        Api.buildReclaim(req.copy(burnAndClose = emptyList()))
+                    } else if (e.status == 503 && e.code == "prices_unavailable") {
+                        throw ApiException(e.status, "Prices are unavailable right now, so burning is paused. Try again later.", e.code)
+                    } else throw e
+                }
+                if (build.transactions.isEmpty()) {
+                    showMessage(if (build.skipped.isEmpty()) "Nothing to fix." else "Nothing to fix: ${skippedText(build.skipped.size)}")
+                } else {
+                    cleanupStep = "Approve in your wallet…"
+                    val sigs = app.wallet.signAndSend(activity, build.transactions)
+                    result = ReclaimResult(Fmt.sol(build.reclaimSol), sigs, build.skipped.size, burnSkipped, build.revoked, build.reclaimSol ?: 0.0)
+                    refreshNow()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                showMessage(if (e is ApiException) e.message else WalletManager.describe(e))
+            } finally {
+                cleanupStep = null
+            }
+        }
+        Unit
+    }
     if (showCleanup && r != null) {
         CleanupDialog(
             report = r,
             onDismiss = { showCleanup = false },
             onConfirm = { close, burn ->
                 showCleanup = false
-                scope.launch {
-                    cleanupStep = "Preparing transactions…"
-                    try {
-                        val snap = if (cluster == "devnet") com.tailcheck.data.DevnetRpc.snapshot(close + burn) else null
-                        val req = ReclaimRequest(r.owner, cluster, close, burn, snap)
-                        var burnSkipped = false
-                        val build = try {
-                            Api.buildReclaim(req)
-                        } catch (e: ApiException) {
-                            // Burning needs prices; when they're unavailable, still close the empty accounts.
-                            if (e.status == 503 && e.code == "prices_unavailable" && close.isNotEmpty() && burn.isNotEmpty()) {
-                                burnSkipped = true
-                                Api.buildReclaim(req.copy(burnAndClose = emptyList()))
-                            } else if (e.status == 503 && e.code == "prices_unavailable") {
-                                throw ApiException(e.status, "Prices are unavailable right now, so burning is paused. Try again later.", e.code)
-                            } else throw e
-                        }
-                        if (build.transactions.isEmpty()) {
-                            showMessage(if (build.skipped.isEmpty()) "Nothing to clean up." else "Nothing to clean up: ${skippedText(build.skipped.size)}")
-                        } else {
-                            cleanupStep = "Approve in your wallet…"
-                            val sigs = app.wallet.signAndSend(activity, build.transactions)
-                            result = ReclaimResult(Fmt.sol(build.reclaimSol), sigs, build.skipped.size, burnSkipped)
-                            refreshNow()
-                        }
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        showMessage(if (e is ApiException) e.message else WalletManager.describe(e))
-                    } finally {
-                        cleanupStep = null
-                    }
-                }
+                runReclaim(close, burn, emptyList())
             },
         )
     }
-    result?.let { (sol, sigs, skipped, burnSkipped) ->
+    val fix = fixPlan
+    if (fix != null && r != null) {
+        AlertDialog(
+            onDismissRequest = { fixPlan = null },
+            title = { Text("Fix ${plural(fix.revoke.size + fix.burn.size, "issue", "issues")}?") },
+            text = {
+                Text(
+                    listOfNotNull(
+                        fix.revoke.takeIf { it.isNotEmpty() }?.let {
+                            "• Revoke ${plural(it.size, "old approval", "old approvals")}, so nobody else can spend those tokens. Your tokens stay put."
+                        },
+                        fix.burn.takeIf { it.isNotEmpty() }?.let {
+                            "• Burn and close ${plural(it.size, "spam token", "spam tokens")} and get their rent back (about ${Fmt.sol(it.size * RENT_PER_ACCOUNT)}). Burning destroys them for good."
+                        },
+                        "Your wallet asks you to approve before anything changes.",
+                    ).joinToString("\n\n")
+                )
+            },
+            confirmButton = {
+                Button(onClick = { fixPlan = null; runReclaim(emptyList(), fix.burn, fix.revoke) }) { Text("Fix in wallet") }
+            },
+            dismissButton = { TextButton(onClick = { fixPlan = null }) { Text("Cancel") } },
+        )
+    }
+    result?.let { res ->
+        val (sol, sigs, skipped, burnSkipped) = res
         val uri = LocalUriHandler.current
         AlertDialog(
             onDismissRequest = { result = null },
-            title = { Text("Done: $sol reclaimed") },
+            title = {
+                Text(
+                    when {
+                        res.revoked > 0 && res.reclaimed <= 0.0 -> "Done: ${plural(res.revoked, "approval", "approvals")} revoked"
+                        else -> "Done: $sol reclaimed"
+                    }
+                )
+            },
             text = {
                 Text(
-                    "${sigs.size} transaction${if (sigs.size == 1) "" else "s"} sent from your wallet. The SOL is back in your balance." +
-                        (if (burnSkipped) "\n\nPrices are unavailable, so burning was skipped; empty accounts were closed." else "") +
+                    "${sigs.size} transaction${if (sigs.size == 1) "" else "s"} sent from your wallet." +
+                        (if (res.reclaimed > 0.0) " The SOL is back in your balance." else "") +
+                        (if (res.revoked > 0 && res.reclaimed > 0.0) "\n\n" + plural(res.revoked, "approval was", "approvals were") + " revoked." else "") +
+                        (if (burnSkipped) "\n\nPrices are unavailable, so burning was skipped; the rest was done." else "") +
                         (if (skipped > 0) "\n\n" + skippedText(skipped) else "")
                 )
             },
@@ -491,6 +579,37 @@ private fun isSeekerDevice(): Boolean {
 }
 
 private fun skippedText(n: Int) = if (n == 1) "1 account was skipped." else "$n accounts were skipped."
+
+private const val DEVNET_EXPLAINER = "Devnet is Solana's test network: tokens there have no value."
+
+private data class FixPlan(val revoke: List<String>, val burn: List<String>)
+
+/** One security sweep finding in plain words. */
+@Composable
+private fun ThreatRow(t: Threat, burnable: Boolean) {
+    val sym = t.symbol?.takeIf { it.isNotBlank() }?.let { "$$it" }
+    val (icon, color, title) = when (t.kind) {
+        "delegate" -> Triple(Icons.Filled.Key, riskColor("high"), "Someone can still spend your ${sym ?: "tokens"} — revoke it")
+        "trap" -> Triple(Icons.Filled.Warning, riskColor("high"), "${sym?.let { "$it's" } ?: "This token's"} creator can take these tokens")
+        "frozen" -> Triple(Icons.Filled.AcUnit, riskColor("caution"), "Your ${sym ?: "token"} balance is frozen: you can't move or sell it")
+        "spam" -> Triple(Icons.Filled.Report, riskColor("caution"), "${sym?.let { "$it: s" } ?: "S"}pam airdrop — don't visit its link")
+        else -> Triple(Icons.Filled.Warning, riskColor("caution"), t.detail ?: "Something to look at")
+    }
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        Icon(icon, null, tint = color, modifier = Modifier.size(20.dp).padding(top = 1.dp))
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+            val note = when {
+                t.kind == "spam" && !burnable -> "It can't be burned here; just ignore it and never sign anything it asks for."
+                t.kind == "trap" -> "Nothing to revoke: the token itself gives its creator this power. Consider selling it."
+                else -> null
+            }
+            t.detail?.takeIf { it.isNotBlank() && t.kind != "trap" }?.let { Caption(it) }
+            note?.let { Caption(it) }
+        }
+    }
+}
 
 @Composable
 private fun CleanupDialog(report: WalletReport, onDismiss: () -> Unit, onConfirm: (List<String>, List<String>) -> Unit) {

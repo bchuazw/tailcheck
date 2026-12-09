@@ -1,10 +1,12 @@
 package com.tailcheck.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 
 private val Dark = darkColorScheme(
@@ -53,5 +55,10 @@ private val Light = lightColorScheme(
 
 @Composable
 fun TailcheckTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = if (darkTheme) Dark else Light, typography = Typography, content = content)
+    val scheme = if (darkTheme) Dark else Light
+    MaterialTheme(colorScheme = scheme, typography = Typography) {
+        // Text drawn outside a Surface/Scaffold (onboarding, overlays) would otherwise default to black,
+        // which is unreadable on the dark background.
+        CompositionLocalProvider(LocalContentColor provides scheme.onBackground, content = content)
+    }
 }

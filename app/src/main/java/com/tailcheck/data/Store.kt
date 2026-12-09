@@ -39,6 +39,8 @@ data class WatchItem(
     val lastMintAuthority: Boolean? = null,
     val lastFreezeAuthority: Boolean? = null,
     val lastChecked: Long? = null,
+    /** The check that added it was "Lower risk" on a young or unlisted token. */
+    val young: Boolean = false,
 )
 
 @Serializable
@@ -50,6 +52,8 @@ data class RecentCheck(
     val level: String? = null,
     val headline: String? = null,
     val at: Long = System.currentTimeMillis(),
+    /** "Lower risk" on a young or unlisted token (see TokenReport.isYoungLowRisk). */
+    val young: Boolean = false,
 )
 
 @Serializable
@@ -102,6 +106,7 @@ class Store(private val context: Context) {
             lastPrice = r.priceUsd, lastChange24h = r.change24hPct, lastLiquidity = r.liquidityUsd,
             lastLevel = r.verdict.level, lastLevelSource = levelSource, lastMintAuthority = r.mintAuthority, lastFreezeAuthority = r.freezeAuthority,
             lastChecked = System.currentTimeMillis(),
+            young = levelSource == "full" && r.isYoungLowRisk(),
         )
     }
 
@@ -112,7 +117,7 @@ class Store(private val context: Context) {
 
     suspend fun addRecent(r: TokenReport) = ds.edit {
         val list = it.list(kRecent, recentSer).filterNot { c -> c.mint == r.mint }
-        val item = RecentCheck(r.mint, r.symbol, r.name, r.imageUrl, r.verdict.level, r.verdict.headline)
+        val item = RecentCheck(r.mint, r.symbol, r.name, r.imageUrl, r.verdict.level, r.verdict.headline, young = r.isYoungLowRisk())
         it[kRecent] = Api.json.encodeToString(recentSer, (listOf(item) + list).take(20))
     }
 

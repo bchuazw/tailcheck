@@ -137,7 +137,7 @@ fun WatchScreen(onOpen: (String) -> Unit) {
                                 Spacer(Modifier.width(8.dp))
                                 RiskDot(w.lastLevel, 8.dp, describe = false)
                                 Spacer(Modifier.width(4.dp))
-                                Text(riskLabel(w.lastLevel), style = MaterialTheme.typography.labelSmall, color = riskColor(w.lastLevel), maxLines = 1)
+                                Text(riskLabel(w.lastLevel, w.young), style = MaterialTheme.typography.labelSmall, color = riskColor(w.lastLevel), maxLines = 1)
                             }
                             val since = if (w.addedPrice != null && w.lastPrice != null && w.addedPrice > 0) (w.lastPrice / w.addedPrice - 1) * 100 else null
                             Caption(

@@ -52,6 +52,7 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -96,13 +97,21 @@ import androidx.compose.ui.unit.dp
 import com.tailcheck.TailcheckApp
 import com.tailcheck.data.Api
 import com.tailcheck.data.ApiException
+import com.tailcheck.data.ExitQuote
 import com.tailcheck.data.Extract
+import com.tailcheck.data.Impostor
 import com.tailcheck.data.Reason
 import com.tailcheck.data.TokenReport
 import com.tailcheck.data.Verdict
+import com.tailcheck.data.attempt
+import com.tailcheck.data.isYoungLowRisk
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.math.BigDecimal
+import java.math.BigInteger
+import java.math.MathContext
+import java.util.Locale
 import kotlin.math.abs
 
 /** Last report per mint, so rotation or coming back from another screen doesn't start from a blank page. */
@@ -119,7 +128,13 @@ private object TokenCache {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TokenScreen(mint: String, onBack: () -> Unit, onAbout: () -> Unit = {}, onLookupWallet: (String) -> Unit = {}) {
+fun TokenScreen(
+    mint: String,
+    onBack: () -> Unit,
+    onAbout: () -> Unit = {},
+    onLookupWallet: (String) -> Unit = {},
+    onOpenToken: (String) -> Unit = {},
+) {
     val ctx = LocalContext.current
     val uri = LocalUriHandler.current
     val store = TailcheckApp.instance.store
@@ -191,7 +206,21 @@ fun TokenScreen(mint: String, onBack: () -> Unit, onAbout: () -> Unit = {}, onLo
         topBar = {
             TopAppBar(
                 windowInsets = WindowInsets(0),
-                title = { Text(report?.symbol?.let { "$$it" } ?: "Token check", fontWeight = FontWeight.SemiBold) },
+                title = {
+                    // Name first (it's what people recognise), the ticker smaller beside it.
+                    val r0 = report
+                    val name = r0?.name?.takeIf { it.isNotBlank() }
+                    val sym = r0?.symbol?.takeIf { it.isNotBlank() }?.let { "$$it" }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(name ?: sym ?: "Token check", fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false))
+                        if (name != null && sym != null) {
+                            Spacer(Modifier.width(8.dp))
+                            Text(sym, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                        }
+                    }
+                },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
                 actions = {
                     IconButton(onClick = { reloadKey++ }, enabled = !loading) { Icon(Icons.Filled.Refresh, "Refresh") }
@@ -239,6 +268,7 @@ fun TokenScreen(mint: String, onBack: () -> Unit, onAbout: () -> Unit = {}, onLo
                     fetchedAt = fetchedAt,
                     onAbout = onAbout,
                     onRefresh = { if (!loading) reloadKey++ },
+                    onOpenToken = onOpenToken,
                 )
                 error != null -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                     ErrorBox(error!!, onRetry = { reloadKey++ })
@@ -306,7 +336,7 @@ private fun TokenActionBar(r: TokenReport, watching: Boolean, onToggleWatch: () 
 }
 
 @Composable
-private fun TokenBody(r: TokenReport, fetchedAt: Long?, onAbout: () -> Unit, onRefresh: () -> Unit) {
+private fun TokenBody(r: TokenReport, fetchedAt: Long?, onAbout: () -> Unit, onRefresh: () -> Unit, onOpenToken: (String) -> Unit) {
     val ctx = LocalContext.current
     val uri = LocalUriHandler.current
     // Green means "safe" elsewhere in the app: don't paint a high-risk token or a huge spike green.
@@ -316,16 +346,24 @@ private fun TokenBody(r: TokenReport, fetchedAt: Long?, onAbout: () -> Unit, onR
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        r.impostorOf?.let { real -> ImpostorBanner(r, real, onOpenToken) }
+
         // Header
         Row(verticalAlignment = Alignment.CenterVertically) {
             TokenAvatar(r.imageUrl, r.symbol, 52.dp, mint = r.mint)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(r.name ?: "Unknown token", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1)
+                Text(r.name ?: "Unknown token", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 2,
+                    overflow = TextOverflow.Ellipsis)
                 Row(
                     Modifier.clip(RoundedCornerShape(8.dp)).clickable { copy(ctx, r.mint) }.padding(vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    r.symbol?.takeIf { it.isNotBlank() }?.let {
+                        Text("$$it", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                        Text(" · ", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     Text(Extract.short(r.mint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.width(4.dp))
                     Icon(Icons.Filled.ContentCopy, "Copy address", Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -373,20 +411,30 @@ private fun TokenBody(r: TokenReport, fetchedAt: Long?, onAbout: () -> Unit, onR
             }
         }
 
+        ExitCard(r)
+
         // Mint and freeze rows repeat what the verdict already says when it has a reason for them.
         val codes = r.verdict.reasons.map { it.code }
         val showMint = codes.none { it.startsWith("MINT_") }
         val showFreeze = codes.none { it.startsWith("FREEZE_") }
-        SectionCard {
+        // Only a real test result is worth a row: "not tested" is normal for many tokens.
+        val honeypot = when (r.honeypot) { "no" -> true; "yes" -> false; else -> null }
+        val traps = trapRows(r)
+        if (showMint || showFreeze || honeypot != null || r.token2022 != null) SectionCard {
             Text("Safety checks", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(8.dp))
             if (showMint) CheckRow("Mint authority", r.mintAuthority?.let { !it }, "Revoked: no one can print more", "Active: the creator can print more tokens")
             if (showFreeze) CheckRow("Freeze authority", r.freezeAuthority?.let { !it }, "Revoked: your tokens can't be frozen", "Active: the creator can freeze holders' tokens")
-            CheckRow(
-                "Honeypot test", when (r.honeypot) { "no" -> true; "yes" -> false; else -> null },
-                "Passed: selling looks possible", "Failed: you may not be able to sell",
-                unknownText = "Not tested by CoinGecko for this token",
+            if (honeypot != null) CheckRow(
+                "Can buyers sell?", honeypot,
+                "Selling isn't blocked (honeypot check passed)",
+                "Selling may be blocked: CoinGecko's honeypot check (a test for tokens you can buy but not sell) failed",
             )
+            // Token-2022 tokens can carry extensions that trap holders; plain SPL tokens can't, so no rows for them.
+            if (r.token2022 != null) {
+                if (traps.isEmpty()) CheckRow("Token-2022 extensions", true, "None that can take, freeze or tax your tokens", "")
+                traps.forEach { TrapRow(it) }
+            }
         }
 
         SectionCard {
@@ -399,7 +447,9 @@ private fun TokenBody(r: TokenReport, fetchedAt: Long?, onAbout: () -> Unit, onR
                     Triple("Volume 24h", Fmt.value(r.volume24hUsd), null),
                     Triple("Pool age", Fmt.age(r.pool?.ageHours), r.pool?.dex),
                     Triple("Buys / sells 24h", r.trades24h?.let { "${it.buys ?: "—"} / ${it.sells ?: "—"}" } ?: "—",
-                        r.trades24h?.let { t -> if (t.buyers != null && t.sellers != null) "${t.buyers} buyers · ${t.sellers} sellers" else null }),
+                        r.trades24h?.let { t ->
+                            if (t.buyers != null && t.sellers != null) plural(t.buyers, "buyer", "buyers") + " · " + plural(t.sellers, "seller", "sellers") else null
+                        }),
                     Triple(
                         "CoinGecko trust score", r.gtScore?.let { "${it.toInt()}/100" } ?: "—",
                         if (r.gtVerified == true) "verified" else if (r.gtScore != null) "higher is better" else null,
@@ -459,31 +509,45 @@ private fun TokenBody(r: TokenReport, fetchedAt: Long?, onAbout: () -> Unit, onR
     }
 }
 
-private fun plural(n: Int, one: String, many: String) = "$n ${if (n == 1) one else many}"
-
-/** "3 red flags · 2 warnings · risk score 73/100", built from the reasons rather than the API headline. */
-fun verdictSubline(v: Verdict): String {
+/**
+ * "3 red flags · 2 warnings · risk score 73/100", built from the reasons rather than the API headline.
+ * [young]: the card already says "No red flags yet, but it has little history", so don't repeat it.
+ */
+fun verdictSubline(v: Verdict, young: Boolean = false): String {
     val bad = v.reasons.count { it.severity == "bad" }
     val warn = v.reasons.count { it.severity == "warn" }
     val parts = mutableListOf<String>()
     if (bad > 0) parts += plural(bad, "red flag", "red flags")
     if (warn > 0) parts += plural(warn, "warning", "warnings")
-    if (bad == 0 && warn == 0) parts += if (v.level == "unknown") "No trading data yet" else "No red flags found"
+    if (bad == 0 && warn == 0 && !young) parts += if (v.level == "unknown") "No trading data yet" else "No red flags found"
     if (v.level != "unknown") parts += "risk score ${v.riskScore}/100"
-    return parts.joinToString(" · ")
+    return parts.joinToString(" · ").replaceFirstChar { it.uppercaseChar() }
+}
+
+/** The line under the reasons that explains how the score is made, true also when it was clamped. */
+fun scoreExplainer(v: Verdict): String {
+    val raw = v.reasons.sumOf { it.points ?: 0 }
+    return when {
+        raw < 0 -> "Risk score = sum of the points shown (−${-raw}). Score can't go below 0."
+        raw > 100 -> "Risk score = sum of the points shown ($raw). Score can't go above 100."
+        else -> "Risk score = sum of the points shown (0–100)"
+    }
 }
 
 @Composable
 fun VerdictCard(r: TokenReport, onAbout: (() -> Unit)? = null, onRefresh: (() -> Unit)? = null) {
     val v = r.verdict
     val c = riskColor(v.level)
+    val young = r.isYoungLowRisk()
     var showGood by rememberSaveable(r.mint) { mutableStateOf(false) }
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(c.copy(alpha = 0.12f)).padding(16.dp)
     ) {
-        Text(riskLabel(v.level), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = c)
+        Text(riskLabel(v.level, young), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = c)
         Spacer(Modifier.height(2.dp))
-        Text(verdictSubline(v), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (young) Text(YOUNG_SUBLINE, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface)
+        Text(verdictSubline(v, young), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (v.level != "unknown") {
             Spacer(Modifier.height(10.dp))
             LinearProgressIndicator(
@@ -522,7 +586,7 @@ fun VerdictCard(r: TokenReport, onAbout: (() -> Unit)? = null, onRefresh: (() ->
         }
         if (v.level != "unknown" && v.reasons.any { it.points != null }) {
             Spacer(Modifier.height(4.dp))
-            Caption("Risk score = sum of the points shown (0–100)")
+            Caption(scoreExplainer(v))
         }
         if (onAbout != null) {
             TextButton(onClick = onAbout, contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp)) {
@@ -542,8 +606,8 @@ private fun ReasonRow(reason: Reason, onRefresh: (() -> Unit)? = null) {
         Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp).padding(top = 1.dp))
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
-            Text(reason.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-            if (reason.detail.isNotBlank()) Caption(reason.detail)
+            Text(fixPlurals(reason.title), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+            if (reason.detail.isNotBlank()) Caption(fixPlurals(reason.detail))
         }
         // "Some checks unavailable": a retry often fills the gaps.
         if (onRefresh != null) {
@@ -572,6 +636,204 @@ private fun severityIcon(s: String): ImageVector = when (s) {
     "bad" -> Icons.Filled.Cancel
     "good" -> Icons.Filled.CheckCircle
     else -> Icons.Filled.Warning
+}
+
+/** This token copies the ticker of a CoinGecko-listed one: say so first, and offer the real one. */
+@Composable
+private fun ImpostorBanner(r: TokenReport, real: Impostor, onOpenToken: (String) -> Unit) {
+    val red = riskColor("high")
+    val sym = "$" + (real.symbol ?: r.symbol ?: "token").uppercase()
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(red.copy(alpha = 0.16f))
+            .padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 6.dp)
+    ) {
+        Row(verticalAlignment = Alignment.Top) {
+            Icon(Icons.Filled.Warning, null, tint = red, modifier = Modifier.size(22.dp))
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Not the real $sym", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = red)
+                Text(
+                    "CoinGecko lists $sym at ${Extract.short(real.mint)}" + (real.name?.let { " ($it)" } ?: "") +
+                        ". This is a different token that copies its ticker.",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
+        TextButton(onClick = { onOpenToken(real.mint) }, modifier = Modifier.align(Alignment.End)) {
+            Text("Check the real one", color = red, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+/** A Token-2022 extension that can trap holders, in plain words. [severity] is "bad" or "warn". */
+private data class Trap(val label: String, val text: String, val severity: String)
+
+private fun trapRows(r: TokenReport): List<Trap> {
+    val t = r.token2022 ?: return emptyList()
+    // The verdict knows when a delegate belongs to an established issuer (e.g. PYUSD): use its severity.
+    fun sev(code: String, fallback: String) = r.verdict.reasons.firstOrNull { it.code == code }?.severity?.takeIf { it != "good" } ?: fallback
+    val out = mutableListOf<Trap>()
+    if (t.permanentDelegate != null) out += Trap(
+        "Permanent delegate", "The creator can move or burn tokens straight out of your wallet, at any time.", sev("PERMANENT_DELEGATE", "bad"),
+    )
+    val bps = t.transferFeeBps
+    if (bps != null && bps > 0) {
+        val pct = String.format(Locale.US, if (bps % 100 == 0) "%.0f%%" else "%.2f%%", bps / 100.0)
+        out += Trap("Transfer fee: $pct", "Every transfer, including buying and selling, loses $pct to a fee the creator can change.",
+            sev("TRANSFER_FEE", if (bps > 500) "bad" else "warn"))
+    }
+    if (t.transferHookProgram != null) out += Trap(
+        "Transfer hook", "Every transfer runs the creator's own program, which can block or tax sells.", sev("TRANSFER_HOOK", "warn"),
+    )
+    if (t.nonTransferable == true) out += Trap(
+        "Can't be sent or sold", "The token is locked to whoever holds it: you can't send or sell it.", "bad",
+    )
+    if (t.defaultFrozen == true) out += Trap(
+        "Starts frozen", "New holders' tokens start frozen until the creator unfreezes them, so you may not be able to sell.", "bad",
+    )
+    return out
+}
+
+@Composable
+private fun TrapRow(t: Trap) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        val bad = t.severity == "bad"
+        Icon(if (bad) Icons.Filled.Cancel else Icons.Filled.Warning, null, tint = riskColor(if (bad) "high" else "caution"), modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(t.label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+            Caption(t.text)
+        }
+    }
+}
+
+/** "Can you sell it?": a Jupiter quote for selling $100 (from the check, or fetched here if it was skipped). */
+@Composable
+private fun ExitCard(r: TokenReport) {
+    val app = TailcheckApp.instance
+    val scope = rememberCoroutineScope()
+    var fetched by remember(r.mint) { mutableStateOf<ExitQuote?>(null) }
+    var failed by remember(r.mint) { mutableStateOf<String?>(null) }
+    var retry by remember(r.mint) { mutableIntStateOf(0) }
+    // Without a market price the proxy can't size a $100 sale, and the verdict already says there's no market.
+    if (r.exit == null && r.priceUsd == null) return
+    LaunchedEffect(r.mint, r.exit, retry) {
+        if (r.exit != null || fetched != null) return@LaunchedEffect
+        failed = null
+        attempt { Api.exit(r.mint) }
+            .onSuccess { fetched = it }
+            .onFailure { failed = it.message ?: "Couldn't get a sell quote right now." }
+    }
+    val q = r.exit ?: fetched
+    val address by app.wallet.address.collectAsState()
+    val cluster by app.store.cluster.collectAsState(initial = "mainnet")
+    var mine by remember(r.mint, address) { mutableStateOf<Pair<String, ExitQuote>?>(null) }
+    var mineMsg by remember(r.mint, address) { mutableStateOf<String?>(null) }
+    var mineBusy by remember(r.mint, address) { mutableStateOf(false) }
+    SectionCard {
+        Text("Exit check", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        Caption("Can you sell it? A live sell quote from Jupiter.")
+        Spacer(Modifier.height(8.dp))
+        when {
+            q != null -> ExitQuoteLine("Selling $100", q, r)
+            failed != null -> Row(verticalAlignment = Alignment.CenterVertically) {
+                Caption(failed!!, Modifier.weight(1f))
+                TextButton(onClick = { retry++ }) { Text("Retry") }
+            }
+            else -> Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.width(8.dp))
+                Caption("Asking Jupiter for a sell quote…")
+            }
+        }
+        mine?.let { (amount, mq) ->
+            Spacer(Modifier.height(8.dp))
+            ExitQuoteLine("Selling your $amount ${r.symbol?.let { "$$it" } ?: "tokens"}", mq, r)
+        }
+        mineMsg?.let { Spacer(Modifier.height(6.dp)); Caption(it) }
+        // A connected mainnet wallet can quote its own balance (fetched only when asked).
+        val owner = address
+        if (owner != null && cluster == "mainnet" && mine == null && q?.routeFound != false) {
+            TextButton(
+                onClick = {
+                    scope.launch {
+                        mineBusy = true; mineMsg = null
+                        attempt {
+                            val held = Api.wallet(owner, "mainnet").tokens.filter { it.mint == r.mint }
+                            if (held.isEmpty()) null
+                            else {
+                                val dec = held.first().decimals
+                                val raw = held.fold(BigInteger.ZERO) { acc, t -> acc + (t.amount?.toBigIntegerOrNull() ?: BigInteger.ZERO) }
+                                val units = if (dec != null && raw.signum() > 0) BigDecimal(raw, dec)
+                                else BigDecimal.valueOf(held.sumOf { it.uiAmount ?: 0.0 })
+                                val amount = units.stripTrailingZeros().toPlainString()
+                                Fmt.amount(units.toDouble()) to Api.exit(r.mint, amount = amount)
+                            }
+                        }.onSuccess { if (it == null) mineMsg = "Your connected wallet doesn't hold this token." else mine = it }
+                            .onFailure { mineMsg = it.message ?: "Couldn't quote your balance. Try again." }
+                        mineBusy = false
+                    }
+                },
+                enabled = !mineBusy,
+                contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
+            ) {
+                Text(if (mineBusy) "Checking your balance…" else "Check selling my balance")
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExitQuoteLine(what: String, q: ExitQuote, r: TokenReport) {
+    when (q.routeFound) {
+        false -> {
+            // Jupiter indexes brand-new launchpad tokens with a few minutes' lag, so a missing route then isn't alarming.
+            val tooNew = (r.pool?.ageHours ?: Double.MAX_VALUE) < 1.0
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(if (tooNew) Icons.Outlined.HelpOutline else Icons.Filled.Cancel, null,
+                    tint = if (tooNew) riskColor(null) else riskColor("high"), modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(10.dp))
+                Column {
+                    Text(if (tooNew) "Too new for Jupiter yet" else "No sell route found on Jupiter right now",
+                        style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
+                        color = if (tooNew) MaterialTheme.colorScheme.onSurface else riskColor("high"))
+                    Caption(if (tooNew) "Trading started under an hour ago; Jupiter usually picks new tokens up within minutes."
+                        else "$what for SOL has no route, so you may not be able to sell this token.")
+                }
+            }
+        }
+        else -> {
+            val impact = q.priceImpactPct
+            val c = when {
+                impact == null -> MaterialTheme.colorScheme.onSurface
+                impact > 10 -> riskColor("high")
+                impact > 3 -> riskColor("caution")
+                else -> MaterialTheme.colorScheme.onSurface
+            }
+            Text(
+                "$what gets you ${solAmount(q.outSol)} SOL" + (q.outUsd?.let { " (${Fmt.value(it)})" } ?: "") +
+                    (impact?.let { " · price impact ${impactPct(it)}" } ?: ""),
+                style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = c,
+            )
+            val route = q.routeLabel ?: q.routeLabels.firstOrNull()
+            Caption(listOfNotNull(route?.let { "Route: $it" }, q.effectiveLossPct?.takeIf { it > 0.05 }?.let { "you'd lose about ${impactPct(it)} vs the market price" })
+                .joinToString(" · ").replaceFirstChar { it.uppercaseChar() }.ifEmpty { "Quote from Jupiter" })
+        }
+    }
+}
+
+private fun solAmount(v: Double?): String = when {
+    v == null -> "—"
+    v >= 100 -> String.format(Locale.US, "%,.1f", v)
+    v >= 1 -> String.format(Locale.US, "%.3f", v)
+    v == 0.0 -> "0"
+    else -> BigDecimal(v).round(MathContext(3)).stripTrailingZeros().toPlainString()
+}
+
+private fun impactPct(v: Double): String = when {
+    abs(v) < 0.01 -> "0%"
+    abs(v) < 1 -> String.format(Locale.US, "%.2f%%", v)
+    else -> String.format(Locale.US, "%.1f%%", v)
 }
 
 @Composable

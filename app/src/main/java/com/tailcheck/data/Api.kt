@@ -14,6 +14,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.net.SocketTimeoutException
+import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
 /** [code] is the proxy's machine-readable `error` field (e.g. "prices_unavailable"), when it sent one. */
@@ -97,6 +98,14 @@ object Api {
     }
 
     suspend fun radar(kind: String): RadarResponse = json.decodeFromString(get("/v1/radar?kind=$kind"))
+
+    /** "Can I sell?": a Jupiter quote to sell [usd] worth of the token (or [amount] token units) for SOL. */
+    suspend fun exit(mint: String, usd: Int = 100, amount: String? = null): ExitQuote =
+        json.decodeFromString(get("/v1/exit/$mint?" + if (amount != null) "amount=" + URLEncoder.encode(amount, "UTF-8") else "usd=$usd"))
+
+    /** Finds Solana tokens by name or ticker (2-40 characters). */
+    suspend fun search(q: String): SearchResponse =
+        json.decodeFromString(get("/v1/search?q=" + URLEncoder.encode(q.trim(), "UTF-8")))
 
     /** [fresh] asks the proxy to skip its cache, e.g. right after a clean-up changed the wallet. */
     suspend fun wallet(owner: String, cluster: String, fresh: Boolean = false): WalletReport =

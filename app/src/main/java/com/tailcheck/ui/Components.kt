@@ -57,6 +57,8 @@ import com.tailcheck.ui.theme.RiskLow
 import com.tailcheck.ui.theme.RiskLowLight
 import com.tailcheck.ui.theme.RiskUnknown
 import com.tailcheck.ui.theme.RiskUnknownLight
+import java.math.BigDecimal
+import java.math.MathContext
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -84,15 +86,9 @@ object Fmt {
         else -> usd(v)
     }
 
-    /** 0.00000123 -> 0.0₅123 style, readable for meme-coin prices. */
-    private fun tiny(v: Double): String {
-        val s = String.format(Locale.US, "%.12f", v).trimEnd('0')
-        val frac = s.substringAfter('.', "")
-        val zeros = frac.takeWhile { it == '0' }.length
-        if (zeros < 4) return String.format(Locale.US, "%.6f", v)
-        val sub = zeros.toString().map { "₀₁₂₃₄₅₆₇₈₉"[it - '0'] }.joinToString("")
-        return "0.0$sub" + frac.drop(zeros).take(4)
-    }
+    /** Plain decimals with 4 significant digits for meme-coin prices: 0.00001695 (no subscript notation). */
+    private fun tiny(v: Double): String =
+        BigDecimal(v).round(MathContext(4)).stripTrailingZeros().toPlainString()
 
     fun pct(v: Double?, signed: Boolean = true): String = when {
         v == null -> "—"
@@ -160,12 +156,15 @@ private fun isLightTheme(): Boolean = MaterialTheme.colorScheme.background.lumin
 @Composable
 fun riskColor(level: String?): Color = if (isLightTheme()) riskColorLight(level) else riskColorDark(level)
 
-fun riskLabel(level: String?): String = when (level) {
-    "low" -> "Lower risk"
+/** [young]: a "low" verdict on a token with little history (see TokenReport.isYoungLowRisk). */
+fun riskLabel(level: String?, young: Boolean = false): String = when (level) {
+    "low" -> if (young) "Lower risk · young token" else "Lower risk"
     "caution" -> "Caution"
     "high" -> "High risk"
     else -> "Not enough data"
 }
+
+const val YOUNG_SUBLINE = "No red flags yet, but it has little history"
 
 private val LEVEL_PREFIXES = listOf("High risk:", "Caution:", "Lower risk:", "Unknown:")
 
@@ -198,7 +197,7 @@ fun RiskDot(level: String?, size: Dp = 10.dp, describe: Boolean = true) {
 }
 
 @Composable
-fun RiskPill(level: String?, modifier: Modifier = Modifier) {
+fun RiskPill(level: String?, modifier: Modifier = Modifier, young: Boolean = false) {
     val c = riskColor(level)
     Row(
         modifier
@@ -209,9 +208,28 @@ fun RiskPill(level: String?, modifier: Modifier = Modifier) {
     ) {
         RiskDot(level, 8.dp, describe = false)
         Spacer(Modifier.width(6.dp))
-        Text(riskLabel(level), color = c, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+        Text(riskLabel(level, young), color = c, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
+
+/** A small colored label, e.g. "Listed on CoinGecko" or a red "Trap". */
+@Composable
+fun TagChip(text: String, color: Color, modifier: Modifier = Modifier) {
+    Text(
+        text,
+        modifier = modifier.clip(RoundedCornerShape(50)).background(color.copy(alpha = 0.16f)).padding(horizontal = 8.dp, vertical = 2.dp),
+        color = color, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+fun plural(n: Int, one: String, many: String) = "$n ${if (n == 1) one else many}"
+
+private val ONE_PLURAL = Regex("(?<![\\d.,])1 (wallet|buyer|seller|holder|red flag|warning|warning sign|token|account|trade|day|hour|minute|month|year)s\\b")
+
+/** "Only 1 wallets hold this token" -> "Only 1 wallet holds this token", for server-written sentences. */
+fun fixPlurals(text: String): String =
+    ONE_PLURAL.replace(text) { "1 " + it.groupValues[1] }.replace("1 wallet hold ", "1 wallet holds ")
 
 /** Muted avatar backgrounds: distinct from each other but never read as a risk color. */
 private val AVATAR_COLORS = listOf(
