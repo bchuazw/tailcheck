@@ -57,8 +57,8 @@
   {
    "id": "v10-built",
    "title": "How it's built",
-   "caption": "Kotlin + Jetpack Compose · Seeker Connect (MWA)\nCloudflare proxy: no API key in the APK\nCoinGecko on-chain API · 97 backend tests\nTested with first-time crypto users",
-   "narration": "Under the hood, it is a native Kotlin app on Seeker Connect and Mobile Wallet Adapter, with a small proxy so the CoinGecko key never ships in the app. Ninety-seven tests keep the verdicts honest, and it was tested with people who had never used crypto."
+   "caption": "Kotlin + Jetpack Compose · Seeker Connect (MWA)\nCloudflare proxy: no API key in the APK\nCoinGecko on-chain API · 97 backend tests\nEvery screen walked through as a newcomer",
+   "narration": "Under the hood, it is a native Kotlin app on Seeker Connect and Mobile Wallet Adapter, with a small proxy so the CoinGecko key never ships in the app. Ninety-seven tests keep the verdicts honest, and every screen was walked through as someone brand new to crypto, then fixed."
   },
   {
    "id": "v11-close",
