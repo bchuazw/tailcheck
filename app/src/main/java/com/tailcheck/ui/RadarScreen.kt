@@ -1,6 +1,5 @@
 package com.tailcheck.ui
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,13 +9,18 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material3.Icon
@@ -72,7 +76,7 @@ fun RadarScreen(onOpen: (String) -> Unit) {
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Radar", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Text("Radar", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
                 Caption("What's moving on Solana right now, already risk-checked.")
             }
             IconButton(onClick = { reload++ }) { Icon(Icons.Filled.Refresh, "Refresh") }
@@ -84,7 +88,12 @@ fun RadarScreen(onOpen: (String) -> Unit) {
             }
         }
         Row(Modifier.padding(vertical = 6.dp)) {
-            FilterChip(selected = hideHigh, onClick = { hideHigh = !hideHigh }, label = { Text("Hide high risk") })
+            FilterChip(
+                selected = hideHigh, onClick = { hideHigh = !hideHigh }, label = { Text("Hide high risk") },
+                leadingIcon = if (hideHigh) {
+                    { Icon(Icons.Filled.Check, null, Modifier.size(FilterChipDefaults.IconSize)) }
+                } else null,
+            )
         }
         PullToRefreshBox(isRefreshing = refreshing, onRefresh = { refreshing = true; reload++ }, modifier = Modifier.weight(1f)) {
             val list = pools
@@ -95,9 +104,23 @@ fun RadarScreen(onOpen: (String) -> Unit) {
                     val shown = if (hideHigh) list.filter { it.level != "high" } else list
                     val hidden = list.size - shown.size
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (hidden > 0) item { Caption("$hidden high-risk ${if (hidden == 1) "token is" else "tokens are"} hidden.", Modifier.padding(bottom = 4.dp)) }
+                        if (hidden > 0) item {
+                            val what = if (kind == "new") "new pools" else "trending pools"
+                            SectionCard {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Filled.Warning, null, tint = riskColor("high"), modifier = Modifier.size(20.dp))
+                                    Spacer(Modifier.width(10.dp))
+                                    Text(
+                                        "$hidden of ${list.size} $what ${if (hidden == 1) "is" else "are"} high risk",
+                                        style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    TextButton(onClick = { hideHigh = false }) { Text("Show them") }
+                                }
+                            }
+                        }
                         items(shown, key = { it.mint + kind }) { p -> RadarRow(p) { onOpen(p.mint) } }
-                        if (shown.isEmpty()) item { Caption("Nothing to show. Turn off \"Hide high risk\" to see everything.") }
+                        if (list.isEmpty()) item { Caption("Nothing to show right now. Pull down to refresh.") }
                         item { AttributionLine(attribution) }
                     }
                 }
@@ -108,9 +131,9 @@ fun RadarScreen(onOpen: (String) -> Unit) {
 
 @Composable
 private fun RadarRow(p: RadarPool, onClick: () -> Unit) {
-    SectionCard(Modifier.clickable(onClick = onClick)) {
+    SectionCard(onClick = onClick) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TokenAvatar(p.imageUrl, p.symbol, 40.dp)
+            TokenAvatar(p.imageUrl, p.symbol, 40.dp, mint = p.mint)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -119,7 +142,7 @@ private fun RadarRow(p: RadarPool, onClick: () -> Unit) {
                     RiskDot(p.level, 8.dp)
                 }
                 Text(
-                    p.headline ?: riskLabel(p.level), style = MaterialTheme.typography.bodySmall,
+                    headlineDetail(p.headline) ?: riskLabel(p.level), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 Caption("Liq ${Fmt.usd(p.liquidityUsd)} · Vol ${Fmt.usd(p.volume24hUsd)} · ${Fmt.age(p.ageHours)} old")

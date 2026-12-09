@@ -1,5 +1,6 @@
 package com.tailcheck.ui
 
+import android.content.ClipboardManager
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -20,6 +21,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Logout
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Verified
@@ -38,9 +41,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -145,7 +145,7 @@ fun WalletScreen(onOpen: (String) -> Unit) {
                 Spacer(Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("Wallet", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                        Text("Wallet", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
                         Caption("See what's risky in your wallet and reclaim SOL locked in empty or worthless token accounts.")
                     }
                     if (shown != null) {
@@ -154,11 +154,16 @@ fun WalletScreen(onOpen: (String) -> Unit) {
                         else IconButton(onClick = { scope.launch { app.wallet.disconnect() } }) { Icon(Icons.Filled.Logout, "Disconnect wallet") }
                     }
                 }
-                Spacer(Modifier.height(10.dp))
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    listOf("mainnet" to "Mainnet", "devnet" to "Devnet (test)").forEachIndexed { i, (k, label) ->
-                        SegmentedButton(selected = cluster == k, onClick = { scope.launch { app.store.setCluster(k) } },
-                            shape = SegmentedButtonDefaults.itemShape(i, 2)) { Text(label) }
+                if (cluster == "devnet") {
+                    Spacer(Modifier.height(8.dp))
+                    val amber = riskColor("caution")
+                    Row(
+                        Modifier.clip(RoundedCornerShape(50)).background(amber.copy(alpha = 0.16f)).padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Filled.Science, null, tint = amber, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Devnet test mode", color = amber, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -167,6 +172,8 @@ fun WalletScreen(onOpen: (String) -> Unit) {
                     SectionCard {
                         Text("Connect your wallet", fontWeight = FontWeight.SemiBold)
                         Caption("Tailcheck only reads your public address. Nothing moves unless you approve it in your wallet.")
+                        Spacer(Modifier.height(4.dp))
+                        Caption("Most wallets have empty token accounts that each hold about 0.002 SOL you can get back.")
                         Spacer(Modifier.height(12.dp))
                         SeekerConnectButton(onClick = {
                             scope.launch {
@@ -182,14 +189,7 @@ fun WalletScreen(onOpen: (String) -> Unit) {
                         Text("Or look up any wallet", fontWeight = FontWeight.SemiBold)
                         Caption("Read-only: see the risk breakdown of any Solana address. Cleaning up needs a connected wallet.")
                         Spacer(Modifier.height(8.dp))
-                        OutlinedTextField(
-                            value = lookupInput, onValueChange = { lookupInput = it }, singleLine = true,
-                            modifier = Modifier.fillMaxWidth(), placeholder = { Text("Wallet address") },
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(onSearch = {
-                                Extract.mint(lookupInput)?.let { lookup = it } ?: toast(ctx, "That isn't a Solana address.")
-                            }),
-                        )
+                        WalletLookupField(lookupInput, { lookupInput = it }, onLookup = { lookup = it })
                         Spacer(Modifier.height(8.dp))
                         OutlinedButton(onClick = {
                             Extract.mint(lookupInput)?.let { lookup = it } ?: toast(ctx, "That isn't a Solana address.")
@@ -261,7 +261,7 @@ fun WalletScreen(onOpen: (String) -> Unit) {
                         }
                         if (reclaimable > 0 && !viewingOther && address != null && address == r.owner) item {
                             val canClean = step == null
-                            SectionCard(Modifier.clickable(enabled = canClean) { showCleanup = true }) {
+                            SectionCard(onClick = { showCleanup = true }, enabled = canClean) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(Icons.Filled.CleaningServices, null, tint = MaterialTheme.colorScheme.primary)
                                     Spacer(Modifier.width(12.dp))
@@ -304,9 +304,10 @@ fun WalletScreen(onOpen: (String) -> Unit) {
                             }
                         }
                         items(r.tokens.sortedByDescending { it.valueUsd ?: 0.0 }, key = { it.account }) { t ->
-                            SectionCard(Modifier.clickable { if (cluster == "mainnet") onOpen(t.mint) }) {
+                            // Token checks read mainnet data, so devnet holdings aren't tappable.
+                            SectionCard(onClick = if (cluster == "mainnet") ({ onOpen(t.mint) }) else null) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    TokenAvatar(t.imageUrl, t.symbol, 38.dp)
+                                    TokenAvatar(t.imageUrl, t.symbol, 38.dp, mint = t.mint)
                                     Spacer(Modifier.width(12.dp))
                                     Column(Modifier.weight(1f)) {
                                         Text(t.symbol?.let { "$$it" } ?: Extract.short(t.mint), fontWeight = FontWeight.SemiBold)
@@ -323,18 +324,32 @@ fun WalletScreen(onOpen: (String) -> Unit) {
                             SectionCard {
                                 Text("Look up another wallet", fontWeight = FontWeight.SemiBold)
                                 Spacer(Modifier.height(8.dp))
-                                OutlinedTextField(
-                                    value = lookupInput, onValueChange = { lookupInput = it }, singleLine = true,
-                                    modifier = Modifier.fillMaxWidth(), placeholder = { Text("Wallet address") },
-                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                    keyboardActions = KeyboardActions(onSearch = {
-                                        Extract.mint(lookupInput)?.let { lookup = it } ?: toast(ctx, "That isn't a Solana address.")
-                                    }),
-                                )
+                                WalletLookupField(lookupInput, { lookupInput = it }, onLookup = { lookup = it })
                             }
                         }
                         item { AttributionLine(r.attribution) }
                     }
+                }
+            }
+            item {
+                // Devnet is for testing the clean-up flow, so the switch lives down here rather than up top.
+                Row(
+                    Modifier.fillMaxWidth().padding(bottom = 16.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val devnet = cluster == "devnet"
+                    Text(
+                        "Network: ${if (devnet) "Devnet" else "Mainnet"} · ",
+                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        if (devnet) "Switch to mainnet" else "Switch to devnet (testing)",
+                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.clip(RoundedCornerShape(8.dp))
+                            .clickable { scope.launch { app.store.setCluster(if (devnet) "mainnet" else "devnet") } }
+                            .padding(horizontal = 4.dp, vertical = 10.dp),
+                    )
                 }
             }
         }
@@ -402,6 +417,30 @@ fun WalletScreen(onOpen: (String) -> Unit) {
             },
         )
     }
+}
+
+/** Wallet address field styled like the Check screen's, with a paste button that looks the address up. */
+@Composable
+private fun WalletLookupField(value: String, onValueChange: (String) -> Unit, onLookup: (String) -> Unit) {
+    val ctx = LocalContext.current
+    fun submit(text: String) {
+        Extract.mint(text)?.let(onLookup) ?: toast(ctx, "That isn't a Solana address.")
+    }
+    OutlinedTextField(
+        value = value, onValueChange = onValueChange, singleLine = true,
+        modifier = Modifier.fillMaxWidth(), placeholder = { Text("Wallet address") },
+        trailingIcon = {
+            IconButton(onClick = {
+                val clip = ctx.getSystemService(ClipboardManager::class.java)?.primaryClip
+                val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(ctx)?.toString().orEmpty().trim()
+                if (text.isBlank()) toast(ctx, "Your clipboard is empty.")
+                else { onValueChange(text); submit(text) }
+            }) { Icon(Icons.Filled.ContentPaste, "Paste and look up") }
+        },
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { submit(value) }),
+        shape = RoundedCornerShape(16.dp),
+    )
 }
 
 private fun skippedText(n: Int) = if (n == 1) "1 account was skipped." else "$n accounts were skipped."

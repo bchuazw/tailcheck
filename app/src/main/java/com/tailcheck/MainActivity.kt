@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -186,7 +187,9 @@ private fun AppRoot(pending: String?, consumed: () -> Unit) {
         Box(Modifier.padding(pad)) {
             val open: (String) -> Unit = { m -> nav.navigate("token/$m") }
             NavHost(nav, startDestination = "check") {
-                composable("check") { CheckScreen(onOpen = open, onScan = { nav.navigate("scan") }, onAbout = { nav.navigate("about") }) }
+                composable("check") {
+                    CheckScreen(onOpen = open, onScan = { nav.navigate("scan") }, onAbout = { nav.navigate("about") }, onWatchlist = { go(nav, "watch") })
+                }
                 composable("about") { AboutScreen(onBack = { nav.popBackStack() }) }
                 composable("radar") { RadarScreen(onOpen = open) }
                 composable("watch") { WatchScreen(onOpen = open) }
@@ -229,6 +232,7 @@ private fun Onboarding(onDone: () -> Unit) {
         Feature(Icons.Filled.NotificationsActive, "Alerts that reach your pocket", "Watch tokens and get notified when prices swing, liquidity is pulled or minting turns back on.")
         Feature(Icons.Filled.Radar, "A radar that filters the junk", "Trending and brand-new Solana pools, already risk-checked.")
         Feature(Icons.Filled.CleaningServices, "Clean up your wallet", "Spot risky holdings and reclaim SOL locked in empty or worthless token accounts.")
+        Feature(Icons.Filled.Widgets, "Shortcuts outside the app", "Add the \"Check token\" Quick Settings tile to scan from anywhere, and a home-screen widget for your watchlist.")
         Spacer(Modifier.height(28.dp))
         Button(onClick = onDone, modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(16.dp)) {
             Text("Get started", style = MaterialTheme.typography.titleMedium)

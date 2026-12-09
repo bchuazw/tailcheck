@@ -1,9 +1,11 @@
 package com.tailcheck.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -57,15 +59,18 @@ import com.tailcheck.ui.theme.RiskUnknown
 import com.tailcheck.ui.theme.RiskUnknownLight
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 object Fmt {
     fun usd(v: Double?): String = when {
         v == null -> "—"
         v == 0.0 -> "$0"
-        abs(v) >= 1_000_000_000 -> "$" + String.format(Locale.US, "%.2fB", v / 1e9)
-        abs(v) >= 1_000_000 -> "$" + String.format(Locale.US, "%.2fM", v / 1e6)
-        abs(v) >= 10_000 -> "$" + String.format(Locale.US, "%.1fK", v / 1e3)
-        abs(v) >= 1 -> "$" + String.format(Locale.US, "%,.2f", v)
+        // Thresholds use the rounded value, so 999,960 reads "$1.0M" rather than "$1000.0K".
+        abs(v) >= 999_950_000 -> "$" + String.format(Locale.US, "%.1fB", v / 1e9)
+        abs(v) >= 999_950 -> "$" + String.format(Locale.US, "%.1fM", v / 1e6)
+        abs(v) >= 999.5 -> "$" + String.format(Locale.US, "%.1fK", v / 1e3)
+        abs(v) >= 100 -> "$" + String.format(Locale.US, "%.0f", v)
+        abs(v) >= 1 -> "$" + String.format(Locale.US, "%.2f", v)
         abs(v) >= 0.01 -> "$" + String.format(Locale.US, "%.4f", v)
         else -> "$" + tiny(v)
     }
@@ -93,12 +98,13 @@ object Fmt {
         else -> String.format(Locale.US, "%,d", v)
     }
 
+    /** Rounds like the backend's fmtAge (Math.round), so the verdict text and the stats agree. */
     fun age(hours: Double?): String = when {
         hours == null -> "—"
-        hours < 1 -> "${(hours * 60).toInt().coerceAtLeast(1)} min"
-        hours < 48 -> "${hours.toInt()} h"
-        hours < 24 * 60 -> "${(hours / 24).toInt()} days"
-        hours < 24 * 730 -> "${(hours / 24 / 30).toInt()} months"
+        hours < 59.5 / 60 -> "${(hours * 60).roundToInt().coerceAtLeast(1)} min"
+        hours < 47.5 -> "${hours.roundToInt().coerceAtLeast(1)} h"
+        hours < 24 * 60 -> "${(hours / 24).roundToInt()} days"
+        hours < 24 * 730 -> "${(hours / 24 / 30).roundToInt()} months"
         else -> String.format(Locale.US, "%.1f years", hours / 24 / 365)
     }
 
@@ -152,6 +158,15 @@ fun riskLabel(level: String?): String = when (level) {
     else -> "Not enough data"
 }
 
+private val LEVEL_PREFIXES = listOf("High risk:", "Caution:", "Lower risk:", "Unknown:")
+
+/** "Lower risk: no red flags found" -> "No red flags found", for rows that already show the level. */
+fun headlineDetail(headline: String?): String? {
+    val h = headline?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    val prefix = LEVEL_PREFIXES.firstOrNull { h.startsWith(it, ignoreCase = true) } ?: return h
+    return h.substring(prefix.length).trim().replaceFirstChar { it.uppercaseChar() }.takeIf { it.isNotEmpty() }
+}
+
 private fun changeLevel(v: Double?): String? = when {
     v == null -> null
     v >= 0 -> "low"
@@ -188,17 +203,27 @@ fun RiskPill(level: String?, modifier: Modifier = Modifier) {
     }
 }
 
+/** Muted avatar backgrounds: distinct from each other but never read as a risk color. */
+private val AVATAR_COLORS = listOf(
+    Color(0xFF4B5D7A), Color(0xFF6B5683), Color(0xFF3F6E78), Color(0xFF7A5E48),
+    Color(0xFF5C6B45), Color(0xFF80505E), Color(0xFF4F5B8C), Color(0xFF5E6470),
+)
+
 @Composable
-fun TokenAvatar(url: String?, symbol: String?, size: Dp = 40.dp) {
+fun TokenAvatar(url: String?, symbol: String?, size: Dp = 40.dp, mint: String? = null) {
     val fallback: @Composable () -> Unit = {
+        val key = symbol?.takeIf { it.isNotBlank() } ?: mint ?: "?"
+        val bg = AVATAR_COLORS[Math.floorMod(key.hashCode(), AVATAR_COLORS.size)]
+        val letter = key.firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()?.toString() ?: "?"
         Box(
-            Modifier.size(size).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant),
+            Modifier.size(size).clip(CircleShape).background(bg),
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                (symbol ?: "?").take(2).uppercase(),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                letter,
+                style = if (size >= 48.dp) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White,
             )
         }
     }
@@ -235,17 +260,47 @@ fun Sparkline(points: List<Double>, modifier: Modifier = Modifier, color: Color 
     }
 }
 
+/**
+ * A bordered card. Pass [onClick] (and optionally [onLongClick]) instead of a clickable modifier,
+ * so the ripple follows the rounded shape.
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun SectionCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    Surface(
-        modifier.fillMaxWidth().border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(18.dp)),
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surface,
-    ) { Column(Modifier.padding(16.dp)) { content() } }
+fun SectionCard(
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
+    enabled: Boolean = true,
+    content: @Composable () -> Unit,
+) {
+    val shape = RoundedCornerShape(18.dp)
+    val border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+    val color = MaterialTheme.colorScheme.surface
+    val body: @Composable () -> Unit = { Column(Modifier.padding(16.dp)) { content() } }
+    when {
+        onLongClick != null -> Surface(
+            modifier.fillMaxWidth().clip(shape)
+                .combinedClickable(enabled = enabled, onClick = onClick ?: {}, onLongClick = onLongClick),
+            shape = shape, color = color, border = border, content = body,
+        )
+        onClick != null -> Surface(
+            onClick = onClick, enabled = enabled, modifier = modifier.fillMaxWidth(),
+            shape = shape, color = color, border = border, content = body,
+        )
+        else -> Surface(modifier.fillMaxWidth(), shape = shape, color = color, border = border, content = body)
+    }
 }
 
+/** A small stat. A missing value ("—") reads as "Not available" instead of a lone dash. */
 @Composable
-fun StatTile(label: String, value: String, modifier: Modifier = Modifier, valueColor: Color = Color.Unspecified, hint: String? = null) {
+fun StatTile(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    valueColor: Color = Color.Unspecified,
+    hint: String? = null,
+    extra: (@Composable () -> Unit)? = null,
+) {
     Column(
         modifier
             .clip(RoundedCornerShape(14.dp))
@@ -254,9 +309,16 @@ fun StatTile(label: String, value: String, modifier: Modifier = Modifier, valueC
     ) {
         Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(2.dp))
-        Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = valueColor,
+        if (value == "—") {
+            Text("Not available", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(vertical = 2.dp))
+        } else {
+            Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = valueColor,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (hint != null) Text(hint, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (hint != null) Text(hint, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        extra?.invoke()
     }
 }
 
@@ -307,6 +369,7 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier, trailing: @Composa
 }
 
 @Composable
-fun Caption(text: String, modifier: Modifier = Modifier) {
-    Text(text, modifier = modifier, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 18.sp)
+fun Caption(text: String, modifier: Modifier = Modifier, maxLines: Int = Int.MAX_VALUE) {
+    Text(text, modifier = modifier, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 18.sp,
+        maxLines = maxLines, overflow = TextOverflow.Ellipsis)
 }

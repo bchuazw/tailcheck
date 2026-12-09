@@ -12,10 +12,13 @@ import android.os.VibratorManager
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,6 +38,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Refresh
@@ -42,9 +47,13 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.outlined.HelpOutline
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -53,7 +62,9 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -74,6 +85,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.tailcheck.TailcheckApp
 import com.tailcheck.data.Api
@@ -81,9 +93,11 @@ import com.tailcheck.data.ApiException
 import com.tailcheck.data.Extract
 import com.tailcheck.data.Reason
 import com.tailcheck.data.TokenReport
+import com.tailcheck.data.Verdict
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 /** Last report per mint, so rotation or coming back from another screen doesn't start from a blank page. */
 private object TokenCache {
@@ -101,6 +115,7 @@ private object TokenCache {
 @Composable
 fun TokenScreen(mint: String, onBack: () -> Unit, onAbout: () -> Unit = {}, onLookupWallet: (String) -> Unit = {}) {
     val ctx = LocalContext.current
+    val uri = LocalUriHandler.current
     val store = TailcheckApp.instance.store
     val scope = rememberCoroutineScope()
     val cached = remember(mint) { TokenCache[mint] }
@@ -112,6 +127,7 @@ fun TokenScreen(mint: String, onBack: () -> Unit, onAbout: () -> Unit = {}, onLo
     var reloadKey by rememberSaveable { mutableIntStateOf(0) }
     // The reloadKey already loaded; survives rotation and navigation so those don't refetch.
     var loadedKey by rememberSaveable(mint) { mutableIntStateOf(-1) }
+    var confirmTrade by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     val watch by store.watchlist.collectAsState(initial = emptyList())
     val watching = watch.any { it.mint == (report?.mint ?: mint) }
@@ -146,13 +162,29 @@ fun TokenScreen(mint: String, onBack: () -> Unit, onAbout: () -> Unit = {}, onLo
         }
     }
 
+    val current = report
+    val openTrade = { r: TokenReport -> runCatching { uri.openUri("https://jup.ag/swap/SOL-${r.mint}") } }
+    if (confirmTrade && current != null) {
+        AlertDialog(
+            onDismissRequest = { confirmTrade = false },
+            icon = { Icon(Icons.Filled.Warning, null, tint = riskColor("high")) },
+            title = { Text("This token is high risk") },
+            text = {
+                Text(current.verdict.reasons.filter { it.severity == "bad" }.joinToString("\n") { "• " + it.title } +
+                    "\n\nIf you trade it anyway, only use money you can afford to lose.")
+            },
+            confirmButton = { TextButton(onClick = { confirmTrade = false; openTrade(current) }) { Text("Continue to Jupiter") } },
+            dismissButton = { TextButton(onClick = { confirmTrade = false }) { Text("Don't trade") } },
+        )
+    }
+
     Scaffold(
         contentWindowInsets = WindowInsets(0),
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
                 windowInsets = WindowInsets(0),
-                title = { Text(report?.symbol?.let { "$$it" } ?: "Token check") },
+                title = { Text(report?.symbol?.let { "$$it" } ?: "Token check", fontWeight = FontWeight.SemiBold) },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
                 actions = {
                     IconButton(onClick = { reloadKey++ }, enabled = !loading) { Icon(Icons.Filled.Refresh, "Refresh") }
@@ -162,16 +194,11 @@ fun TokenScreen(mint: String, onBack: () -> Unit, onAbout: () -> Unit = {}, onLo
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
             )
-        }
-    ) { pad ->
-        Box(Modifier.padding(pad).fillMaxSize()) {
-            val r = report
-            when {
-                r != null -> TokenBody(
+        },
+        bottomBar = {
+            current?.let { r ->
+                TokenActionBar(
                     r = r,
-                    fetchedAt = fetchedAt,
-                    onAbout = onAbout,
-                    onRefresh = { if (!loading) reloadKey++ },
                     watching = watching,
                     onToggleWatch = {
                         scope.launch {
@@ -185,6 +212,19 @@ fun TokenScreen(mint: String, onBack: () -> Unit, onAbout: () -> Unit = {}, onLo
                             }
                         }
                     },
+                    onTrade = { if (r.verdict.level == "high") confirmTrade = true else openTrade(r) },
+                )
+            }
+        },
+    ) { pad ->
+        Box(Modifier.padding(pad).fillMaxSize()) {
+            val r = report
+            when {
+                r != null -> TokenBody(
+                    r = r,
+                    fetchedAt = fetchedAt,
+                    onAbout = onAbout,
+                    onRefresh = { if (!loading) reloadKey++ },
                 )
                 error != null -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                     ErrorBox(error!!, onRetry = { reloadKey++ })
@@ -202,32 +242,67 @@ fun TokenScreen(mint: String, onBack: () -> Unit, onAbout: () -> Unit = {}, onLo
     }
 }
 
+/** Sticky actions, so Watch and Trade are always one tap away however long the report is. */
 @Composable
-private fun TokenBody(r: TokenReport, fetchedAt: Long?, watching: Boolean, onToggleWatch: () -> Unit, onAbout: () -> Unit, onRefresh: () -> Unit) {
+private fun TokenActionBar(r: TokenReport, watching: Boolean, onToggleWatch: () -> Unit, onTrade: () -> Unit) {
+    val high = r.verdict.level == "high"
+    Surface(color = MaterialTheme.colorScheme.background) {
+        Column {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+            if (high) {
+                Text(
+                    "Serious red flags. If you trade anyway, only use money you can afford to lose.",
+                    style = MaterialTheme.typography.labelSmall, color = riskColor("high"),
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
+                )
+            }
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                val watchLabel: @Composable RowScope.() -> Unit = {
+                    Icon(if (watching) Icons.Filled.NotificationsActive else Icons.Filled.Notifications, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (watching) "Watching" else "Watch & alert", maxLines = 1)
+                }
+                when {
+                    watching -> Button(
+                        onClick = onToggleWatch, modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                        ),
+                        content = watchLabel,
+                    )
+                    // A high-risk token shouldn't get the loudest, brand-colored button.
+                    high -> FilledTonalButton(onClick = onToggleWatch, modifier = Modifier.weight(1f), content = watchLabel)
+                    else -> Button(onClick = onToggleWatch, modifier = Modifier.weight(1f), content = watchLabel)
+                }
+                OutlinedButton(onClick = onTrade, modifier = Modifier.weight(1f)) {
+                    Icon(Icons.Filled.SwapHoriz, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Trade", maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TokenBody(r: TokenReport, fetchedAt: Long?, onAbout: () -> Unit, onRefresh: () -> Unit) {
     val ctx = LocalContext.current
     val uri = LocalUriHandler.current
-    var confirmTrade by remember { mutableStateOf(false) }
-    val openTrade = { runCatching { uri.openUri("https://jup.ag/swap/SOL-${r.mint}") } }
-    if (confirmTrade) {
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { confirmTrade = false },
-            icon = { Icon(Icons.Filled.Warning, null, tint = riskColor("high")) },
-            title = { Text("This token is high risk") },
-            text = {
-                Text(r.verdict.reasons.filter { it.severity == "bad" }.joinToString("\n") { "• " + it.title } +
-                    "\n\nIf you trade it anyway, only use money you can afford to lose.")
-            },
-            confirmButton = { androidx.compose.material3.TextButton(onClick = { confirmTrade = false; openTrade() }) { Text("Continue to Jupiter") } },
-            dismissButton = { androidx.compose.material3.TextButton(onClick = { confirmTrade = false }) { Text("Don't trade") } },
-        )
-    }
+    // Green means "safe" elsewhere in the app: don't paint a high-risk token or a huge spike green.
+    val loudMove = r.verdict.level == "high" || abs(r.change24hPct ?: 0.0) > 200
+    val moveColor = if (loudMove) MaterialTheme.colorScheme.onSurfaceVariant else changeColor(r.change24hPct)
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         // Header
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TokenAvatar(r.imageUrl, r.symbol, 52.dp)
+            TokenAvatar(r.imageUrl, r.symbol, 52.dp, mint = r.mint)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(r.name ?: "Unknown token", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1)
@@ -242,7 +317,7 @@ private fun TokenBody(r: TokenReport, fetchedAt: Long?, watching: Boolean, onTog
             }
             Column(horizontalAlignment = Alignment.End) {
                 Text(Fmt.usd(r.priceUsd), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Text(Fmt.pct(r.change24hPct) + " 24h", color = changeColor(r.change24hPct), style = MaterialTheme.typography.bodySmall)
+                Text(Fmt.pct(r.change24hPct) + " 24h", color = moveColor, style = MaterialTheme.typography.bodySmall)
                 if (fetchedAt != null) {
                     // Re-read the clock every 30 s so "N min ago" keeps counting while the screen is open.
                     val now by produceState(System.currentTimeMillis()) {
@@ -260,39 +335,23 @@ private fun TokenBody(r: TokenReport, fetchedAt: Long?, watching: Boolean, onTog
             SectionCard {
                 Text("Price, last 24 hours", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(8.dp))
-                Sparkline(pts, Modifier.fillMaxWidth().height(110.dp), color = changeColor(r.change24hPct))
+                Sparkline(pts, Modifier.fillMaxWidth().height(110.dp), color = moveColor)
             }
         }
 
-        // Actions
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Button(
-                onClick = onToggleWatch,
-                modifier = Modifier.weight(1f),
-                colors = if (watching) ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surfaceVariant, contentColor = MaterialTheme.colorScheme.onSurface) else ButtonDefaults.buttonColors(),
-            ) {
-                Icon(if (watching) Icons.Filled.NotificationsActive else Icons.Filled.Notifications, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(if (watching) "Watching" else "Watch & alert")
-            }
-            OutlinedButton(onClick = { if (r.verdict.level == "high") confirmTrade = true else openTrade() }, modifier = Modifier.weight(1f)) {
-                Icon(Icons.Filled.SwapHoriz, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Trade")
-            }
-        }
-        if (r.verdict.level == "high") {
-            Caption("Tailcheck found serious red flags. If you trade anyway, only use money you can afford to lose.")
-        }
-
+        // Mint and freeze rows repeat what the verdict already says when it has a reason for them.
+        val codes = r.verdict.reasons.map { it.code }
+        val showMint = codes.none { it.startsWith("MINT_") }
+        val showFreeze = codes.none { it.startsWith("FREEZE_") }
         SectionCard {
             Text("Safety checks", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(8.dp))
-            CheckRow("Mint authority", r.mintAuthority?.let { !it }, "Revoked: no one can print more", "Active: the creator can print more tokens")
-            CheckRow("Freeze authority", r.freezeAuthority?.let { !it }, "Revoked: your tokens can't be frozen", "Active: the creator can freeze holders' tokens")
+            if (showMint) CheckRow("Mint authority", r.mintAuthority?.let { !it }, "Revoked: no one can print more", "Active: the creator can print more tokens")
+            if (showFreeze) CheckRow("Freeze authority", r.freezeAuthority?.let { !it }, "Revoked: your tokens can't be frozen", "Active: the creator can freeze holders' tokens")
             CheckRow(
                 "Honeypot test", when (r.honeypot) { "no" -> true; "yes" -> false; else -> null },
                 "Passed: selling looks possible", "Failed: you may not be able to sell",
+                unknownText = "Not tested by CoinGecko for this token",
             )
         }
 
@@ -307,7 +366,10 @@ private fun TokenBody(r: TokenReport, fetchedAt: Long?, watching: Boolean, onTog
                     Triple("Pool age", Fmt.age(r.pool?.ageHours), r.pool?.dex),
                     Triple("Buys / sells 24h", r.trades24h?.let { "${it.buys ?: "—"} / ${it.sells ?: "—"}" } ?: "—",
                         r.trades24h?.let { t -> if (t.buyers != null && t.sellers != null) "${t.buyers} buyers · ${t.sellers} sellers" else null }),
-                    Triple("CoinGecko score", r.gtScore?.let { "${it.toInt()}/100" } ?: "—", if (r.gtVerified == true) "verified" else null),
+                    Triple(
+                        "CoinGecko trust score", r.gtScore?.let { "${it.toInt()}/100" } ?: "—",
+                        if (r.gtVerified == true) "verified" else if (r.gtScore != null) "higher is better" else null,
+                    ),
                 )
             )
         }
@@ -315,24 +377,31 @@ private fun TokenBody(r: TokenReport, fetchedAt: Long?, watching: Boolean, onTog
         SectionCard {
             Text("Holders", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(8.dp))
-            Grid(
-                listOf(
-                    Triple("Holders", Fmt.count(r.holders?.count), r.holders?.change7dPct?.let { Fmt.pct(it) + " in 7 days" }),
-                    Triple("Top 10 hold", Fmt.pct(r.holders?.top10Pct, signed = false), null),
-                    Triple("Creator holds", Fmt.pct(r.devHoldingPct, signed = false), null),
-                )
-            )
-            r.holders?.top10Pct?.let { top ->
-                Spacer(Modifier.height(10.dp))
-                LinearProgressIndicator(
-                    progress = { (top / 100).toFloat().coerceIn(0f, 1f) },
-                    modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(50)),
-                    color = riskColor(if (top >= 50) "high" else if (top >= 30) "caution" else "low"),
-                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                )
-                Spacer(Modifier.height(4.dp))
-                Caption("Share of supply held by the 10 largest wallets.")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                StatTile("Holders", Fmt.count(r.holders?.count), Modifier.weight(1f), hint = r.holders?.change7dPct?.let { Fmt.pct(it) + " in 7 days" })
+                StatTile("Creator holds", Fmt.pct(r.devHoldingPct, signed = false), Modifier.weight(1f))
             }
+            Spacer(Modifier.height(8.dp))
+            val top = r.holders?.top10Pct
+            StatTile(
+                "Top 10 hold", Fmt.pct(top, signed = false), Modifier.fillMaxWidth(),
+                extra = top?.let { t ->
+                    {
+                        Spacer(Modifier.height(8.dp))
+                        LinearProgressIndicator(
+                            progress = { (t / 100).toFloat().coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(50)),
+                            color = riskColor(if (t >= 50) "high" else if (t >= 30) "caution" else "low"),
+                            trackColor = MaterialTheme.colorScheme.background,
+                            gapSize = 0.dp,
+                            drawStopIndicator = {},
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text("Share of supply held by the 10 largest wallets.", style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                },
+            )
         }
 
         // CoinGecko/GeckoTerminal first so it always fits (it's the data source); Telegram only if there's room.
@@ -346,7 +415,7 @@ private fun TokenBody(r: TokenReport, fetchedAt: Long?, watching: Boolean, onTog
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             links.take(4).forEach { (label, url) ->
-                OutlinedButton(onClick = { runCatching { uri.openUri(url) } }, modifier = Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(4.dp)) {
+                OutlinedButton(onClick = { runCatching { uri.openUri(url) } }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(4.dp)) {
                     Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1)
                 }
             }
@@ -356,36 +425,69 @@ private fun TokenBody(r: TokenReport, fetchedAt: Long?, watching: Boolean, onTog
     }
 }
 
+private fun plural(n: Int, one: String, many: String) = "$n ${if (n == 1) one else many}"
+
+/** "3 red flags · 2 warnings · risk score 73/100", built from the reasons rather than the API headline. */
+fun verdictSubline(v: Verdict): String {
+    val bad = v.reasons.count { it.severity == "bad" }
+    val warn = v.reasons.count { it.severity == "warn" }
+    val parts = mutableListOf<String>()
+    if (bad > 0) parts += plural(bad, "red flag", "red flags")
+    if (warn > 0) parts += plural(warn, "warning", "warnings")
+    if (bad == 0 && warn == 0) parts += if (v.level == "unknown") "No trading data yet" else "No red flags found"
+    if (v.level != "unknown") parts += "risk score ${v.riskScore}/100"
+    return parts.joinToString(" · ")
+}
+
 @Composable
 fun VerdictCard(r: TokenReport, onAbout: (() -> Unit)? = null, onRefresh: (() -> Unit)? = null) {
-    val c = riskColor(r.verdict.level)
+    val v = r.verdict
+    val c = riskColor(v.level)
+    var showGood by rememberSaveable(r.mint) { mutableStateOf(false) }
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(c.copy(alpha = 0.12f)).padding(16.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            RiskPill(r.verdict.level)
-            Spacer(Modifier.weight(1f))
-            if (r.verdict.level != "unknown") {
-                Text("Risk ${r.verdict.riskScore}/100", style = MaterialTheme.typography.labelMedium, color = c, fontWeight = FontWeight.SemiBold)
-            }
-        }
-        Spacer(Modifier.height(10.dp))
-        Text(r.verdict.headline.ifBlank { riskLabel(r.verdict.level) }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        if (r.verdict.level != "unknown") {
-            Spacer(Modifier.height(8.dp))
+        Text(riskLabel(v.level), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = c)
+        Spacer(Modifier.height(2.dp))
+        Text(verdictSubline(v), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (v.level != "unknown") {
+            Spacer(Modifier.height(10.dp))
             LinearProgressIndicator(
-                progress = { (r.verdict.riskScore / 100f).coerceIn(0f, 1f) },
-                modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(50)),
+                progress = { (v.riskScore / 100f).coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(50)),
                 color = c, trackColor = c.copy(alpha = 0.2f),
+                gapSize = 0.dp,
+                drawStopIndicator = {},
             )
         }
-        val order = mapOf("bad" to 0, "warn" to 1, "good" to 2)
-        val reasons = r.verdict.reasons.sortedBy { order[it.severity] ?: 3 }
-        if (reasons.isNotEmpty()) Spacer(Modifier.height(12.dp))
-        reasons.forEach { ReasonRow(it, onRefresh.takeIf { _ -> it.code == "DATA_PARTIAL" }) }
+        val flagged = v.reasons.filter { it.severity == "bad" } + v.reasons.filter { it.severity == "warn" }
+        val good = v.reasons.filter { it.severity == "good" }
+        if (flagged.isNotEmpty() || good.isNotEmpty()) Spacer(Modifier.height(10.dp))
+        flagged.forEach { ReasonRow(it, onRefresh.takeIf { _ -> it.code == "DATA_PARTIAL" }) }
+        if (good.isNotEmpty()) {
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { showGood = !showGood }.padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Filled.CheckCircle, null, tint = riskColor("low"), modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(10.dp))
+                Text(plural(good.size, "good sign", "good signs"), style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Icon(
+                    if (showGood) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                    if (showGood) "Hide good signs" else "Show good signs",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            AnimatedVisibility(showGood) {
+                Column { good.forEach { ReasonRow(it) } }
+            }
+        }
         if (onAbout != null) {
-            androidx.compose.material3.TextButton(onClick = onAbout, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
-                Text("How is this decided?", color = c, style = MaterialTheme.typography.labelLarge)
+            TextButton(onClick = onAbout, contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp)) {
+                Icon(Icons.Outlined.Info, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("How is this decided?", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
             }
         }
     }
@@ -404,7 +506,7 @@ private fun ReasonRow(reason: Reason, onRefresh: (() -> Unit)? = null) {
         }
         // "Some checks unavailable": a retry often fills the gaps.
         if (onRefresh != null) {
-            androidx.compose.material3.TextButton(onClick = onRefresh) { Text("Refresh") }
+            TextButton(onClick = onRefresh) { Text("Refresh") }
         }
     }
 }
@@ -416,7 +518,7 @@ private fun severityIcon(s: String): ImageVector = when (s) {
 }
 
 @Composable
-private fun CheckRow(label: String, ok: Boolean?, okText: String, badText: String) {
+private fun CheckRow(label: String, ok: Boolean?, okText: String, badText: String, unknownText: String = "Unknown: no data yet") {
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         val (icon, tint) = when (ok) {
             true -> Icons.Filled.CheckCircle to riskColor("low")
@@ -427,7 +529,7 @@ private fun CheckRow(label: String, ok: Boolean?, okText: String, badText: Strin
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-            Caption(when (ok) { true -> okText; false -> badText; null -> "Unknown: no data yet" })
+            Caption(when (ok) { true -> okText; false -> badText; null -> unknownText })
         }
     }
 }

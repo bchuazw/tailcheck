@@ -1,7 +1,11 @@
 package com.tailcheck.ui
 
+import android.app.StatusBarManager
 import android.content.ClipboardManager
-import androidx.compose.foundation.clickable
+import android.content.ComponentName
+import android.content.Context
+import android.graphics.drawable.Icon as TileIcon
+import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -23,6 +27,8 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.TextFields
+import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -40,17 +46,21 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import com.tailcheck.R
+import com.tailcheck.ScanTileService
 import com.tailcheck.TailcheckApp
 import com.tailcheck.data.Extract
 import com.tailcheck.data.RecentCheck
 import kotlinx.coroutines.launch
 
 @Composable
-fun CheckScreen(onOpen: (String) -> Unit, onScan: () -> Unit, onAbout: () -> Unit = {}) {
+fun CheckScreen(onOpen: (String) -> Unit, onScan: () -> Unit, onAbout: () -> Unit = {}, onWatchlist: () -> Unit = {}) {
     val ctx = LocalContext.current
     val store = TailcheckApp.instance.store
     val scope = rememberCoroutineScope()
@@ -68,7 +78,7 @@ fun CheckScreen(onOpen: (String) -> Unit, onScan: () -> Unit, onAbout: () -> Uni
         item {
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Check before you buy", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Text("Check before you buy", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 IconButton(onClick = onAbout) { Icon(Icons.Filled.Info, "How Tailcheck decides") }
             }
             Spacer(Modifier.height(4.dp))
@@ -104,14 +114,7 @@ fun CheckScreen(onOpen: (String) -> Unit, onScan: () -> Unit, onAbout: () -> Uni
                 FilledTonalButton(onClick = { submit(input) }, modifier = Modifier.fillMaxWidth()) { Text("Check token") }
             }
             Spacer(Modifier.height(10.dp))
-            SectionCard {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.Share, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(10.dp))
-                    Text("Tip: in Phantom, X, Telegram or your browser, tap Share and pick Tailcheck to check a token without copying anything.",
-                        style = MaterialTheme.typography.bodySmall)
-                }
-            }
+            MoreWaysCard(onWatchlist)
             Spacer(Modifier.height(4.dp))
             if (recents.isEmpty()) {
                 SectionTitle("Try one")
@@ -133,22 +136,77 @@ private val SAMPLES = listOf(
     "SKR · Seeker's token" to "SKRbvo6Gf7GondiT3BbTfuRDPqLWei4j2Qy2NPGZhW3",
 )
 
+/** Share, text selection, the Quick Settings tile and the widget: the ways to check without opening the app. */
+@Composable
+private fun MoreWaysCard(onWatchlist: () -> Unit) {
+    val ctx = LocalContext.current
+    SectionCard {
+        Text("More ways to check", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(4.dp))
+        WayRow(Icons.Filled.Share, "Share from any app", "In X, Telegram, Phantom or your browser, tap Share and pick Tailcheck.")
+        WayRow(Icons.Filled.TextFields, "Select any text", "Long-press an address, then pick \"Check with Tailcheck\" from the menu.")
+        if (Build.VERSION.SDK_INT >= 33) {
+            WayRow(Icons.Filled.QrCodeScanner, "Quick Settings tile", "Open the scanner from the notification shade.") {
+                TextButton(onClick = { requestAddTile(ctx) }) { Text("Add") }
+            }
+        } else {
+            WayRow(Icons.Filled.QrCodeScanner, "Quick Settings tile", "Edit Quick Settings to add 'Check token'.")
+        }
+        WayRow(Icons.Filled.Widgets, "Home-screen widget", "See your watched tokens at a glance.") {
+            TextButton(onClick = onWatchlist) { Text("Watchlist") }
+        }
+    }
+}
+
+@Composable
+private fun WayRow(icon: ImageVector, title: String, body: String, action: (@Composable () -> Unit)? = null) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+            Caption(body)
+        }
+        action?.invoke()
+    }
+}
+
+private fun requestAddTile(ctx: Context) {
+    if (Build.VERSION.SDK_INT < 33) return
+    val sbm = ctx.getSystemService(StatusBarManager::class.java) ?: return
+    runCatching {
+        sbm.requestAddTileService(
+            ComponentName(ctx, ScanTileService::class.java),
+            "Check token",
+            TileIcon.createWithResource(ctx, R.drawable.ic_stat_tailcheck),
+            ContextCompat.getMainExecutor(ctx),
+        ) { result ->
+            when (result) {
+                StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED -> toast(ctx, "Added. Pull down Quick Settings and tap \"Check token\".")
+                StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED -> toast(ctx, "The \"Check token\" tile is already in Quick Settings.")
+                StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_NOT_ADDED -> Unit
+                else -> toast(ctx, "Couldn't add the tile. Edit Quick Settings to add 'Check token'.")
+            }
+        }
+    }.onFailure { toast(ctx, "Couldn't add the tile. Edit Quick Settings to add 'Check token'.") }
+}
+
 @Composable
 private fun SampleRow(label: String, onClick: () -> Unit) {
-    SectionCard(Modifier.clickable(onClick = onClick)) {
+    SectionCard(onClick = onClick) {
         Text(label, style = MaterialTheme.typography.bodyMedium)
     }
 }
 
 @Composable
 private fun RecentRow(c: RecentCheck, onClick: () -> Unit) {
-    SectionCard(Modifier.clickable(onClick = onClick)) {
+    SectionCard(onClick = onClick) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TokenAvatar(c.imageUrl, c.symbol, 38.dp)
+            TokenAvatar(c.imageUrl, c.symbol, 38.dp, mint = c.mint)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(c.symbol?.let { "$$it" } ?: Extract.short(c.mint), fontWeight = FontWeight.SemiBold)
-                Caption(c.headline?.takeIf { it.isNotBlank() } ?: (c.name ?: ""))
+                Caption(headlineDetail(c.headline) ?: (c.name ?: ""))
             }
             Column(horizontalAlignment = Alignment.End) {
                 RiskPill(c.level)

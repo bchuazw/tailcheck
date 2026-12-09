@@ -34,17 +34,21 @@ import com.tailcheck.BuildConfig
 
 private data class Rule(val severity: String, val title: String, val detail: String)
 
+// Titles match the reason titles the backend returns (backend/src/verdict.ts), so a verdict can be looked up here.
 private val RULES = listOf(
     Rule("bad", "You may not be able to sell", "CoinGecko's honeypot check flags the token. Always high risk."),
-    Rule("bad", "Creator can print or freeze tokens", "Live mint or freeze authority. For established projects (listed, verified, long history) this is explained as a note instead."),
-    Rule("bad", "Almost no liquidity", "Under \$5,000 to trade against. Under \$50,000 is a warning."),
-    Rule("bad", "Brand-new token", "Trading started under 6 hours ago. Under 3 days is a warning."),
+    Rule("bad", "Creator can print more tokens", "Live mint authority. For established projects (listed, verified, long history) it shows as the warning \"Issuer can create more tokens\" instead."),
+    Rule("bad", "Creator can freeze your tokens", "Live freeze authority. For established projects it shows as the warning \"Issuer can freeze accounts\" instead."),
+    Rule("bad", "Almost no liquidity", "Under \$5,000 to trade against. Under \$50,000 is the warning \"Low liquidity\"."),
+    Rule("bad", "Brand-new token", "Trading started under 6 hours ago. Under a day is \"Very young token\" and under 3 days \"Young token\" (warnings)."),
     Rule("warn", "Fresh launchpad token", "A pump.fun-style launch in its first week. Most lose most of their value within days."),
-    Rule("bad", "A few wallets own almost everything", "Top 10 wallets hold 80% or more. 50% or more is a warning."),
-    Rule("bad", "Creator holds a large stake", "The creator's wallet holds 20% or more. 5% or more is a warning."),
-    Rule("bad", "Price crashed or spiked", "Down 50% or up 1,000% in 24 hours. Down 30% or up 200% is a warning."),
-    Rule("warn", "Selling pressure, few holders, holders leaving, no trading", "Each is a warning sign with its own threshold."),
-    Rule("good", "Good signs", "Deep liquidity, a long trading history, wide ownership, a high CoinGecko trust score and a CoinGecko listing lower the score."),
+    Rule("bad", "A few wallets own almost everything", "Top 10 wallets hold 80% or more. 50% or more is the warning \"Supply is concentrated\"."),
+    Rule("bad", "Creator holds a large stake", "The creator's wallet holds 20% or more. 5% or more is the warning \"Creator still holds tokens\"."),
+    Rule("bad", "Price crashed today", "Down 50% or more in 24 hours. Down 30% is the warning \"Big price drop today\"."),
+    Rule("bad", "Already up X% today", "Up 1,000% or more in 24 hours. Up 200% is a warning. Big spikes often reverse fast."),
+    Rule("warn", "More sellers than buyers, Very few holders, Holders are leaving, Hardly any trading", "Each is a warning sign with its own threshold, as are \"Valuation far above liquidity\" and \"Low CoinGecko trust score\"."),
+    Rule("warn", "Some checks unavailable", "CoinGecko didn't return holder or honeypot data, so the verdict is incomplete and can't be \"Lower risk\". Refreshing often fills the gaps."),
+    Rule("good", "Good signs", "Deep liquidity, Long trading history, Ownership is spread out, Widely held, High CoinGecko trust score and Listed on CoinGecko lower the score."),
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -56,7 +60,7 @@ fun AboutScreen(onBack: () -> Unit) {
         topBar = {
             TopAppBar(
                 windowInsets = WindowInsets(0),
-                title = { Text("How Tailcheck decides") },
+                title = { Text("How Tailcheck decides", fontWeight = FontWeight.SemiBold) },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
             )

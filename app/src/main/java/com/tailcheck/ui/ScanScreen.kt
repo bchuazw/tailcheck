@@ -14,6 +14,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -46,7 +48,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -83,7 +84,7 @@ fun ScanScreen(onFound: (String) -> Unit, onBack: () -> Unit) {
         permanentlyDenied = !ok && activity != null &&
             !ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.CAMERA)
     }
-    LaunchedEffect(Unit) { if (!granted) launcher.launch(Manifest.permission.CAMERA) }
+    // No automatic permission prompt: the explanation below comes first and the user chooses.
     // The user may grant the camera in Settings and come back.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         granted = ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
@@ -107,14 +108,16 @@ fun ScanScreen(onFound: (String) -> Unit, onBack: () -> Unit) {
     Scaffold(contentWindowInsets = WindowInsets(0), topBar = {
         TopAppBar(
                 windowInsets = WindowInsets(0),
-            title = { Text("Scan a token QR") },
+            title = { Text("Scan a token QR", fontWeight = FontWeight.SemiBold) },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
         )
     }) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
             if (!granted) {
                 Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("Tailcheck needs the camera to read QR codes. Nothing is recorded or uploaded.", textAlign = TextAlign.Center)
+                    Icon(Icons.Filled.QrCodeScanner, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(48.dp))
+                    Spacer(Modifier.height(16.dp))
+                    Text("Tailcheck uses the camera only to read QR codes. Nothing is recorded or uploaded.", textAlign = TextAlign.Center)
                     if (permanentlyDenied) {
                         Spacer(Modifier.height(8.dp))
                         Caption("Camera access is turned off. Allow it under Permissions in Tailcheck's settings.")
