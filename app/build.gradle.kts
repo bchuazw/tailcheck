@@ -14,8 +14,8 @@ android {
         applicationId = "com.tailcheck"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         val apiBase = (project.findProperty("tailcheck.apiBase") as String?) ?: "https://tailcheck-api.example.workers.dev"

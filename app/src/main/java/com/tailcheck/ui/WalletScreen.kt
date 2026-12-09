@@ -93,7 +93,9 @@ fun WalletScreen(onOpen: (String) -> Unit) {
     val scope = rememberCoroutineScope()
     val address by app.wallet.address.collectAsState()
     val verified by app.wallet.verified.collectAsState()
-    val cluster by app.store.cluster.collectAsState(initial = "mainnet")
+    // null until the saved setting loads, so a rebuild never flips the wallet session to mainnet and back.
+    val savedCluster by app.store.cluster.collectAsState(initial = null as String?)
+    val cluster = savedCluster ?: "mainnet"
     var report by remember { mutableStateOf<WalletReport?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -116,8 +118,9 @@ fun WalletScreen(onOpen: (String) -> Unit) {
         lookup = a; lookupInput = a
         WalletLookupRequest.address.value = null
     }
-    LaunchedEffect(cluster) { app.wallet.useCluster(cluster); app.wallet.restore() }
-    LaunchedEffect(shown, cluster, reload) {
+    LaunchedEffect(savedCluster) { savedCluster?.let { app.wallet.useCluster(it); app.wallet.restore() } }
+    LaunchedEffect(shown, savedCluster, reload) {
+        if (savedCluster == null) return@LaunchedEffect
         val a = shown ?: run { report = null; refreshing = false; return@LaunchedEffect }
         // A pull-to-refresh keeps the current wallet on screen while it reloads.
         val keep = refreshing && report?.owner == a
@@ -200,7 +203,7 @@ fun WalletScreen(onOpen: (String) -> Unit) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text((if (viewingOther) "Viewing " else "Your wallet ") + Extract.short(shown!!) + (if (viewingOther) " · read-only" else ""), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(Fmt.usd(r?.totalUsd), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                                Text(if (cluster == "devnet") Fmt.sol(r?.sol) else Fmt.usd(r?.totalUsd), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                                 Caption("${Fmt.sol(r?.sol)} · ${r?.tokens?.size ?: 0} tokens")
                                 if (!viewingOther && verified) Text("✓ Ownership verified by signature", color = Mint, style = MaterialTheme.typography.labelMedium)
                             }
