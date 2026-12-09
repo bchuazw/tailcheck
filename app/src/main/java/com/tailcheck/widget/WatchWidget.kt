@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -37,13 +39,20 @@ import com.tailcheck.MainActivity
 import com.tailcheck.TailcheckApp
 import com.tailcheck.data.WatchItem
 import com.tailcheck.ui.Fmt
-import com.tailcheck.ui.riskColor
+import com.tailcheck.ui.riskColorDark
 
 class WatchWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val items = runCatching { TailcheckApp.instance.store.watchNow() }.getOrDefault(emptyList())
-        provideContent { GlanceTheme { Content(context, items) } }
+        val store = TailcheckApp.instance.store
+        val initial = runCatching { store.watchNow() }.getOrDefault(emptyList())
+        provideContent {
+            val items by store.watchlist.collectAsState(initial = initial)
+            GlanceTheme { Content(context, items) }
+        }
     }
+
+    private fun open(context: Context, uri: String) =
+        Intent(context, MainActivity::class.java).setAction(Intent.ACTION_VIEW).setData(Uri.parse(uri))
 
     @Composable
     private fun Content(context: Context, items: List<WatchItem>) {
@@ -52,7 +61,7 @@ class WatchWidget : GlanceAppWidget() {
         val mid = ColorProvider(Color(0xFF9AA7B8))
         Column(
             GlanceModifier.fillMaxSize().background(bg).cornerRadius(20.dp).padding(12.dp)
-                .clickable(actionStartActivity(Intent(context, MainActivity::class.java).setData(Uri.parse("tailcheck://watch")))),
+                .clickable(actionStartActivity(open(context, "tailcheck://watch"))),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(GlanceModifier.size(8.dp).cornerRadius(4.dp).background(ColorProvider(Color(0xFF3DDC97)))) {}
@@ -66,10 +75,10 @@ class WatchWidget : GlanceAppWidget() {
             items.take(4).forEach { w ->
                 Row(
                     GlanceModifier.fillMaxWidth().padding(vertical = 4.dp)
-                        .clickable(actionStartActivity(Intent(context, MainActivity::class.java).setData(Uri.parse("tailcheck://token/${w.mint}")))),
+                        .clickable(actionStartActivity(open(context, "tailcheck://token/${w.mint}"))),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(GlanceModifier.size(8.dp).cornerRadius(4.dp).background(ColorProvider(riskColor(w.lastLevel)))) {}
+                    Box(GlanceModifier.size(8.dp).cornerRadius(4.dp).background(ColorProvider(riskColorDark(w.lastLevel)))) {}
                     Spacer(GlanceModifier.width(8.dp))
                     Text("$" + (w.symbol ?: "?"), modifier = GlanceModifier.defaultWeight(),
                         style = TextStyle(color = white, fontSize = 13.sp, fontWeight = FontWeight.Medium), maxLines = 1)

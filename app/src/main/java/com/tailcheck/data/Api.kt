@@ -11,7 +11,8 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
-class ApiException(val status: Int, override val message: String) : Exception(message)
+/** [code] is the proxy's machine-readable `error` field (e.g. "prices_unavailable"), when it sent one. */
+class ApiException(val status: Int, override val message: String, val code: String? = null) : Exception(message)
 
 /** Talks to the Tailcheck proxy. The CoinGecko key lives only on the proxy, never in this app. */
 object Api {
@@ -37,7 +38,7 @@ object Api {
                 val text = r.body?.string().orEmpty()
                 if (!r.isSuccessful) {
                     val err = runCatching { json.decodeFromString<ApiError>(text) }.getOrNull()
-                    throw ApiException(r.code, friendly(r.code, err?.message ?: err?.error))
+                    throw ApiException(r.code, friendly(r.code, err?.message ?: err?.error), err?.error)
                 }
                 text
             }
@@ -55,14 +56,26 @@ object Api {
 
     suspend fun token(mint: String): TokenReport = json.decodeFromString(get("/v1/token/$mint"))
 
-    suspend fun watch(mints: Collection<String>): WatchResponse =
-        if (mints.isEmpty()) WatchResponse() else json.decodeFromString(get("/v1/watch?mints=" + mints.take(30).joinToString(",")))
+    /** The proxy takes at most 30 mints per call, so larger watchlists are fetched in chunks and merged. */
+    suspend fun watch(mints: Collection<String>): WatchResponse {
+        if (mints.isEmpty()) return WatchResponse()
+        val parts = mints.distinct().chunked(30).map { chunk ->
+            json.decodeFromString<WatchResponse>(get("/v1/watch?mints=" + chunk.joinToString(",")))
+        }
+        return WatchResponse(tokens = parts.fold(emptyMap()) { acc, p -> acc + p.tokens }, attribution = parts.first().attribution)
+    }
 
     suspend fun radar(kind: String): RadarResponse = json.decodeFromString(get("/v1/radar?kind=$kind"))
 
-    suspend fun wallet(owner: String, cluster: String): WalletReport =
-        json.decodeFromString(get("/v1/wallet/$owner?cluster=$cluster"))
+    /** [fresh] asks the proxy to skip its cache, e.g. right after a clean-up changed the wallet. */
+    suspend fun wallet(owner: String, cluster: String, fresh: Boolean = false): WalletReport =
+        if (cluster == "devnet") DevnetRpc.wallet(owner)
+        else json.decodeFromString(get("/v1/wallet/$owner?cluster=$cluster" + if (fresh) "&fresh=1" else ""))
 
     suspend fun buildReclaim(req: ReclaimRequest): ReclaimBuild =
         json.decodeFromString(post("/v1/reclaim/build", json.encodeToString(ReclaimRequest.serializer(), req)))
+
+    /** Asks the proxy to check a Sign In With Solana signature. */
+    suspend fun verifySiws(req: SiwsVerifyRequest): SiwsVerifyResponse =
+        json.decodeFromString(post("/v1/siws/verify", json.encodeToString(SiwsVerifyRequest.serializer(), req)))
 }

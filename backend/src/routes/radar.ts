@@ -1,11 +1,12 @@
 // GET /v1/radar?kind=trending|new: top ~20 Solana pools with a verdict per token.
 
-import { cached, peek } from '../cache';
+import { cached } from '../cache';
 import { cg, idToAddress, Json } from '../coingecko';
 import { attribution, decodeEntities, Env, HttpError, round } from '../http';
-import { cleanImage, parseInfo, parsePool } from '../market';
-import { assess, Verdict } from '../verdict';
-import { verdictKey } from './token';
+import { cleanImage, parseInfo, parsePool, parseTokenMarket, TokenMarket } from '../market';
+import { assess } from '../verdict';
+import { fullLevel, LevelSource } from './lite';
+import type { StoredLevel } from './token';
 
 export async function getRadar(env: Env, kindRaw: string | null, ctx?: ExecutionContext) {
   const kind = kindRaw ?? 'trending';
@@ -26,24 +27,39 @@ async function buildRadar(env: Env, kind: 'trending' | 'new', ctx?: ExecutionCon
     .slice(0, 20);
 
   const now = Date.now();
+  // Token-level market data (total liquidity across pools, oldest pool) in one multi call, so the
+  // radar judges the token the same way /v1/token does rather than by this one pool.
+  const markets = new Map<string, TokenMarket>();
+  if (rows.length) {
+    const r = await cg.multi(env, rows.map((x) => x.mint), ctx).catch(() => null);
+    for (const d of r?.data ?? []) {
+      const m = parseTokenMarket(d, r.included, now);
+      if (m.mint) markets.set(m.mint, m);
+    }
+  }
+
   const pools = await Promise.all(
     rows.map(async ({ p, mint }) => {
       const a = p.attributes ?? {};
       const pool = parsePool(p, mint, now);
       const t = tokens.get(`solana_${mint}`) ?? {};
-      let v = await peek<Verdict>(verdictKey(mint));
+      const m = markets.get(mint);
+      const liquidityUsd = m?.liquidityUsd ?? pool.reserveUsd;
+      const poolAge = pool.ageHours;
+      const marketAgeHours = m?.marketAgeHours != null && (poolAge == null || m.marketAgeHours > poolAge) ? m.marketAgeHours : poolAge;
+      let v: StoredLevel | null = await fullLevel(mint);
+      const levelSource: LevelSource = v ? 'full' : 'lite';
       if (!v) {
         const info = parseInfo(await cg.tokenInfo(env, mint, ctx).catch(() => null));
-        const liquidityUsd = pool.reserveUsd;
         v = assess({
           mint,
           hasMarket: true,
           priceUsd: Number(a.base_token_price_usd) || null,
-          fdvUsd: Number(a.fdv_usd) || null,
+          fdvUsd: m?.fdvUsd ?? (Number(a.fdv_usd) || null),
           liquidityUsd,
-          volume24hUsd: pool.volume24hUsd,
+          volume24hUsd: m?.volume24hUsd ?? pool.volume24hUsd,
           change24hPct: pool.change24hPct,
-          marketAgeHours: pool.ageHours,
+          marketAgeHours,
           trades24h: pool.trades24h,
           holdersCount: info?.holdersCount,
           top10Pct: info?.top10Pct,
@@ -66,11 +82,12 @@ async function buildRadar(env: Env, kind: 'trending' | 'new', ctx?: ExecutionCon
         priceUsd: Number(a.base_token_price_usd) || null,
         change1hPct: round(pool.change1hPct, 4),
         change24hPct: round(pool.change24hPct, 4),
-        liquidityUsd: round(pool.reserveUsd),
+        liquidityUsd: round(liquidityUsd),
         volume24hUsd: round(pool.volume24hUsd),
         ageHours: pool.ageHours === null ? null : Math.round(pool.ageHours * 100) / 100,
         level: v.level,
         headline: v.headline,
+        levelSource,
       };
     }),
   );

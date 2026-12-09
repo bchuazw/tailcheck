@@ -67,6 +67,22 @@ class AlertRulesTest {
         assertTrue(ev.any { it.title.contains("risk went up") })
     }
 
+    @Test fun liteToFullLevelChangeDoesNotAlert() {
+        val ev = mutableListOf<AlertEvent>()
+        val out = AlertWorker.evaluate(item().copy(lastLevelSource = "lite"),
+            WatchToken(priceUsd = 1.0, liquidityUsd = 100_000.0, level = "high", levelSource = "full"), ev)
+        assertTrue(ev.none { it.title.contains("risk went up") })
+        assertEquals("high", out.lastLevel)
+        assertEquals("full", out.lastLevelSource)
+    }
+
+    @Test fun fullToFullLevelChangeAlerts() {
+        val ev = mutableListOf<AlertEvent>()
+        AlertWorker.evaluate(item().copy(lastLevelSource = "full"),
+            WatchToken(priceUsd = 1.0, liquidityUsd = 100_000.0, level = "caution", levelSource = "full"), ev)
+        assertTrue(ev.any { it.title.contains("risk went up") })
+    }
+
     @Test fun switchedOffAlertsStayQuiet() {
         val ev = mutableListOf<AlertEvent>()
         AlertWorker.evaluate(item().copy(pricePct = 0, liquidityPct = 0, riskAlerts = false),

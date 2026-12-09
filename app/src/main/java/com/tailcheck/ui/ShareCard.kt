@@ -15,15 +15,23 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.FileProvider
 import com.tailcheck.data.Extract
 import com.tailcheck.data.TokenReport
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 
 /** Renders a verdict as a shareable image card ("I checked $XYZ before buying"). */
 object ShareCard {
-    fun share(ctx: Context, r: TokenReport) {
-        val bmp = render(r)
-        val dir = File(ctx.cacheDir, "share").apply { mkdirs() }
-        val file = File(dir, "tailcheck-${r.symbol ?: "token"}.png")
-        file.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    /** Renders and writes the card off the main thread, then opens the share sheet. */
+    suspend fun share(ctx: Context, r: TokenReport) {
+        val file = withContext(Dispatchers.Default) {
+            val bmp = render(r)
+            val dir = File(ctx.cacheDir, "share").apply { mkdirs() }
+            // Fixed name: symbols can contain '/' or other characters that are unsafe in file names.
+            File(dir, "tailcheck-share.png").also { f ->
+                f.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                bmp.recycle()
+            }
+        }
         val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".files", file)
         val text = buildString {
             append("${riskLabel(r.verdict.level)}: \$${r.symbol ?: "token"} — ${r.verdict.headline}\n")
@@ -43,7 +51,7 @@ object ShareCard {
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         c.drawColor(Color.rgb(11, 15, 20))
-        val accent = riskColor(r.verdict.level).toArgb()
+        val accent = riskColorDark(r.verdict.level).toArgb()
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
 
         // Accent band
@@ -71,7 +79,7 @@ object ShareCard {
         val order = mapOf("bad" to 0, "warn" to 1, "good" to 2)
         r.verdict.reasons.sortedBy { order[it.severity] ?: 3 }.take(4).forEach { reason ->
             val mark = when (reason.severity) { "bad" -> "✕ "; "good" -> "✓ "; else -> "! " }
-            body.color = when (reason.severity) { "bad" -> riskColor("high").toArgb(); "good" -> riskColor("low").toArgb(); else -> riskColor("caution").toArgb() }
+            body.color = when (reason.severity) { "bad" -> riskColorDark("high").toArgb(); "good" -> riskColorDark("low").toArgb(); else -> riskColorDark("caution").toArgb() }
             c.drawText(mark, 110f, y + 40f, body)
             body.color = Color.rgb(241, 245, 249)
             y = drawWrapped(c, reason.title, body, 160f, y, w - 280) + 18f

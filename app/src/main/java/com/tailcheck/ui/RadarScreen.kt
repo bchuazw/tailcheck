@@ -15,7 +15,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -40,6 +43,7 @@ import com.tailcheck.data.Api
 import com.tailcheck.data.Attribution
 import com.tailcheck.data.RadarPool
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RadarScreen(onOpen: (String) -> Unit) {
     var kind by rememberSaveable { mutableStateOf("trending") }
@@ -48,13 +52,20 @@ fun RadarScreen(onOpen: (String) -> Unit) {
     var attribution by remember { mutableStateOf<Attribution?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableIntStateOf(0) }
+    var refreshing by remember { mutableStateOf(false) }
+    val ctx = LocalContext.current
 
     LaunchedEffect(kind, reload) {
         error = null
-        pools = null
+        // A pull-to-refresh keeps the current list on screen while it reloads.
+        if (!refreshing) pools = null
         runCatching { Api.radar(kind) }
             .onSuccess { pools = it.pools; attribution = it.attribution }
-            .onFailure { error = it.message ?: "Couldn't load the radar." }
+            .onFailure {
+                val msg = it.message ?: "Couldn't load the radar."
+                if (refreshing && pools != null) toast(ctx, msg) else error = msg
+            }
+        refreshing = false
     }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
@@ -75,7 +86,7 @@ fun RadarScreen(onOpen: (String) -> Unit) {
         Row(Modifier.padding(vertical = 6.dp)) {
             FilterChip(selected = hideHigh, onClick = { hideHigh = !hideHigh }, label = { Text("Hide high risk") })
         }
-        Box(Modifier.weight(1f)) {
+        PullToRefreshBox(isRefreshing = refreshing, onRefresh = { refreshing = true; reload++ }, modifier = Modifier.weight(1f)) {
             val list = pools
             when {
                 error != null -> ErrorBox(error!!, onRetry = { reload++ })

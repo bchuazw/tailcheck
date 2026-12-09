@@ -5,7 +5,8 @@ import { parseCluster, RpcError } from './rpc';
 import { getRadar } from './routes/radar';
 import { buildReclaim } from './routes/reclaim';
 import { sendTx, txStatus } from './routes/send';
-import { getToken } from './routes/token';
+import { verifySiws } from './routes/siws';
+import { getToken, isPartial } from './routes/token';
 import { getWallet } from './routes/wallet';
 import { getWatch } from './routes/watch';
 import { isValidAddress, isValidSignature } from './validate';
@@ -109,7 +110,8 @@ async function route(req: Request, env: Env, ctx?: ExecutionContext): Promise<Re
     if (m !== 'GET') throw new HttpError(405, 'method_not_allowed', 'Use GET.');
     const mint = decodeURIComponent(mm[1]);
     if (!isValidAddress(mint)) throw new HttpError(400, 'invalid_mint', 'Not a valid Solana token address (base58, 32 bytes).');
-    return json(await getToken(env, mint, ctx), 200, CACHE_HDR(30));
+    const body = await getToken(env, mint, ctx);
+    return json(body, 200, CACHE_HDR(isPartial(body) ? 10 : 30));
   }
 
   if (path === '/v1/watch') {
@@ -134,6 +136,11 @@ async function route(req: Request, env: Env, ctx?: ExecutionContext): Promise<Re
   if (path === '/v1/reclaim/build') {
     if (m !== 'POST') throw new HttpError(405, 'method_not_allowed', 'Use POST.');
     return buildReclaim(env, (await readJson(req)) as object, q.get('cluster'));
+  }
+
+  if (path === '/v1/siws/verify') {
+    if (m !== 'POST') throw new HttpError(405, 'method_not_allowed', 'Use POST.');
+    return json(await verifySiws(env, await readJson(req)), 200, { 'cache-control': 'no-store' });
   }
 
   if (path === '/v1/send') {

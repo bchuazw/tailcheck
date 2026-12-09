@@ -26,7 +26,11 @@ import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -59,20 +63,28 @@ import androidx.compose.ui.unit.dp
 import com.solanamobile.seekerconnect.compose.SeekerConnectButton
 import com.tailcheck.TailcheckApp
 import com.tailcheck.data.Api
+import com.tailcheck.data.ApiException
 import com.tailcheck.data.Extract
 import com.tailcheck.data.ReclaimRequest
 import com.tailcheck.data.TokenReport
 import com.tailcheck.data.Verdict
 import com.tailcheck.data.WalletReport
 import com.tailcheck.ui.theme.Mint
-import com.tailcheck.ui.theme.RiskCaution
-import com.tailcheck.ui.theme.RiskHigh
-import com.tailcheck.ui.theme.RiskLow
 import com.tailcheck.wallet.WalletManager
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
 private const val RENT_PER_ACCOUNT = 0.00203928
 
+/** A wallet address that another screen or a tailcheck://wallet/<address> link asked the Wallet tab to look up. */
+object WalletLookupRequest {
+    val address = MutableStateFlow<String?>(null)
+}
+
+private data class ReclaimResult(val sol: String, val sigs: List<String>, val skipped: Int, val burnSkipped: Boolean = false)
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WalletScreen(onOpen: (String) -> Unit) {
     val ctx = LocalContext.current
@@ -86,201 +98,240 @@ fun WalletScreen(onOpen: (String) -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var reload by remember { mutableIntStateOf(0) }
+    // Set before reload++ to bypass the proxy's cache (manual refresh, after a clean-up).
+    var forceFresh by remember { mutableStateOf(false) }
+    var refreshing by remember { mutableStateOf(false) }
     var showCleanup by remember { mutableStateOf(false) }
-    var result by remember { mutableStateOf<Pair<String, List<String>>?>(null) }
-    var lookup by remember { mutableStateOf<String?>(null) }
-    var lookupInput by remember { mutableStateOf("") }
+    // Non-null while a clean-up is being built or signed: the step to show.
+    var cleanupStep by remember { mutableStateOf<String?>(null) }
+    var result by remember { mutableStateOf<ReclaimResult?>(null) }
+    var lookup by rememberSaveable { mutableStateOf<String?>(null) }
+    var lookupInput by rememberSaveable { mutableStateOf("") }
     val shown = lookup ?: address
     val viewingOther = lookup != null && lookup != address
+    val requested by WalletLookupRequest.address.collectAsState()
 
+    LaunchedEffect(requested) {
+        val a = requested ?: return@LaunchedEffect
+        lookup = a; lookupInput = a
+        WalletLookupRequest.address.value = null
+    }
     LaunchedEffect(cluster) { app.wallet.useCluster(cluster); app.wallet.restore() }
     LaunchedEffect(shown, cluster, reload) {
-        val a = shown ?: run { report = null; return@LaunchedEffect }
-        report = null
+        val a = shown ?: run { report = null; refreshing = false; return@LaunchedEffect }
+        // A pull-to-refresh keeps the current wallet on screen while it reloads.
+        val keep = refreshing && report?.owner == a
+        if (!keep) report = null
         error = null
-        runCatching { Api.wallet(a, cluster) }.onSuccess { report = it }.onFailure { error = it.message }
+        val fresh = forceFresh
+        forceFresh = false
+        runCatching { Api.wallet(a, cluster, fresh) }
+            .onSuccess { report = it }
+            .onFailure { if (keep) toast(ctx, it.message ?: "Couldn't refresh.") else error = it.message }
+        refreshing = false
     }
+    val refreshNow = { forceFresh = true; reload++ }
 
-    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item {
-            Spacer(Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Wallet", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                    Caption("See what's risky in your wallet and reclaim SOL locked in empty or worthless token accounts.")
-                }
-                if (shown != null) {
-                    IconButton(onClick = { reload++ }) { Icon(Icons.Filled.Refresh, "Refresh") }
-                    if (viewingOther) IconButton(onClick = { lookup = null; lookupInput = "" }) { Icon(Icons.Filled.Close, "Close this wallet") }
-                    else IconButton(onClick = { scope.launch { app.wallet.disconnect() } }) { Icon(Icons.Filled.Logout, "Disconnect wallet") }
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                listOf("mainnet" to "Mainnet", "devnet" to "Devnet (test)").forEachIndexed { i, (k, label) ->
-                    SegmentedButton(selected = cluster == k, onClick = { scope.launch { app.store.setCluster(k) } },
-                        shape = SegmentedButtonDefaults.itemShape(i, 2)) { Text(label) }
-                }
-            }
-        }
-        if (shown == null) {
+    PullToRefreshBox(
+        isRefreshing = refreshing,
+        onRefresh = { if (shown != null) { refreshing = true; refreshNow() } },
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
-                SectionCard {
-                    Text("Connect your wallet", fontWeight = FontWeight.SemiBold)
-                    Caption("Tailcheck only reads your public address. Nothing moves unless you approve it in your wallet.")
-                    Spacer(Modifier.height(12.dp))
-                    SeekerConnectButton(onClick = {
-                        scope.launch {
-                            busy = true
-                            runCatching { app.wallet.connect(activity) }.onFailure { toast(ctx, WalletManager.describe(it)) }
-                            busy = false
-                        }
-                    }, enabled = !busy)
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Wallet", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                        Caption("See what's risky in your wallet and reclaim SOL locked in empty or worthless token accounts.")
+                    }
+                    if (shown != null) {
+                        IconButton(onClick = { refreshNow() }) { Icon(Icons.Filled.Refresh, "Refresh") }
+                        if (viewingOther) IconButton(onClick = { lookup = null; lookupInput = "" }) { Icon(Icons.Filled.Close, "Close this wallet") }
+                        else IconButton(onClick = { scope.launch { app.wallet.disconnect() } }) { Icon(Icons.Filled.Logout, "Disconnect wallet") }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    listOf("mainnet" to "Mainnet", "devnet" to "Devnet (test)").forEachIndexed { i, (k, label) ->
+                        SegmentedButton(selected = cluster == k, onClick = { scope.launch { app.store.setCluster(k) } },
+                            shape = SegmentedButtonDefaults.itemShape(i, 2)) { Text(label) }
+                    }
                 }
             }
-            item {
-                SectionCard {
-                    Text("Or look up any wallet", fontWeight = FontWeight.SemiBold)
-                    Caption("Read-only: see the risk breakdown of any Solana address. Cleaning up needs a connected wallet.")
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = lookupInput, onValueChange = { lookupInput = it }, singleLine = true,
-                        modifier = Modifier.fillMaxWidth(), placeholder = { Text("Wallet address") },
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = {
+            if (shown == null) {
+                item {
+                    SectionCard {
+                        Text("Connect your wallet", fontWeight = FontWeight.SemiBold)
+                        Caption("Tailcheck only reads your public address. Nothing moves unless you approve it in your wallet.")
+                        Spacer(Modifier.height(12.dp))
+                        SeekerConnectButton(onClick = {
+                            scope.launch {
+                                busy = true
+                                runCatching { app.wallet.connect(activity) }.onFailure { toast(ctx, WalletManager.describe(it)) }
+                                busy = false
+                            }
+                        }, enabled = !busy)
+                    }
+                }
+                item {
+                    SectionCard {
+                        Text("Or look up any wallet", fontWeight = FontWeight.SemiBold)
+                        Caption("Read-only: see the risk breakdown of any Solana address. Cleaning up needs a connected wallet.")
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedTextField(
+                            value = lookupInput, onValueChange = { lookupInput = it }, singleLine = true,
+                            modifier = Modifier.fillMaxWidth(), placeholder = { Text("Wallet address") },
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(onSearch = {
+                                Extract.mint(lookupInput)?.let { lookup = it } ?: toast(ctx, "That isn't a Solana address.")
+                            }),
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedButton(onClick = {
                             Extract.mint(lookupInput)?.let { lookup = it } ?: toast(ctx, "That isn't a Solana address.")
-                        }),
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedButton(onClick = {
-                        Extract.mint(lookupInput)?.let { lookup = it } ?: toast(ctx, "That isn't a Solana address.")
-                    }) { Text("Look up") }
+                        }) { Text("Look up") }
+                    }
                 }
-            }
-        } else {
-            val r = report
-            item {
-                SectionCard {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text((if (viewingOther) "Viewing " else "Your wallet ") + Extract.short(shown!!) + (if (viewingOther) " · read-only" else ""), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(Fmt.usd(r?.totalUsd), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                            Caption("${Fmt.sol(r?.sol)} · ${r?.tokens?.size ?: 0} tokens")
-                            if (!viewingOther && verified) Text("✓ Ownership verified by signature", color = Mint, style = MaterialTheme.typography.labelMedium)
-                        }
-                        if (r?.seekerGenesis == true) {
-                            Row(
-                                Modifier.clip(RoundedCornerShape(50)).background(Mint.copy(alpha = 0.15f)).padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Icon(Icons.Filled.Verified, null, tint = Mint, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text(if (verified && address != null) "Seeker verified" else "Seeker", color = Mint, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+            } else {
+                val r = report
+                item {
+                    SectionCard {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text((if (viewingOther) "Viewing " else "Your wallet ") + Extract.short(shown!!) + (if (viewingOther) " · read-only" else ""), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(Fmt.usd(r?.totalUsd), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                                Caption("${Fmt.sol(r?.sol)} · ${r?.tokens?.size ?: 0} tokens")
+                                if (!viewingOther && verified) Text("✓ Ownership verified by signature", color = Mint, style = MaterialTheme.typography.labelMedium)
+                            }
+                            if (r?.seekerGenesis == true) {
+                                Row(
+                                    Modifier.clip(RoundedCornerShape(50)).background(Mint.copy(alpha = 0.15f)).padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(Icons.Filled.Verified, null, tint = Mint, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(if (verified && address != null) "Seeker verified" else "Seeker", color = Mint, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                                }
                             }
                         }
-                    }
-                    if (r != null) {
-                        Spacer(Modifier.height(10.dp))
-                        val by = r.tokens.groupingBy { it.level ?: "unknown" }.eachCount()
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            StatTile("Lower risk", "${by["low"] ?: 0}", Modifier.weight(1f), valueColor = RiskLow)
-                            StatTile("Caution", "${by["caution"] ?: 0}", Modifier.weight(1f), valueColor = RiskCaution)
-                            StatTile("High risk", "${by["high"] ?: 0}", Modifier.weight(1f), valueColor = RiskHigh)
-                        }
-                        val tokenValue = r.tokens.sumOf { it.valueUsd ?: 0.0 }
-                        val riskyValue = r.tokens.filter { it.level == "high" || it.level == "caution" }.sumOf { it.valueUsd ?: 0.0 }
-                        if (tokenValue > 0) {
-                            val pct = riskyValue / tokenValue * 100
+                        if (r != null) {
                             Spacer(Modifier.height(10.dp))
-                            Text(
-                                if (pct < 1) "Almost none of the token value is in risky tokens."
-                                else "${"%.0f".format(pct)}% of the token value (${Fmt.usd(riskyValue)}) is in caution or high-risk tokens.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (pct >= 50) RiskHigh else if (pct >= 10) RiskCaution else MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            val by = r.tokens.groupingBy { it.level ?: "unknown" }.eachCount()
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                StatTile("Lower risk", "${by["low"] ?: 0}", Modifier.weight(1f), valueColor = riskColor("low"))
+                                StatTile("Caution", "${by["caution"] ?: 0}", Modifier.weight(1f), valueColor = riskColor("caution"))
+                                StatTile("High risk", "${by["high"] ?: 0}", Modifier.weight(1f), valueColor = riskColor("high"))
+                            }
+                            val tokenValue = r.tokens.sumOf { it.valueUsd ?: 0.0 }
+                            val riskyValue = r.tokens.filter { it.level == "high" || it.level == "caution" }.sumOf { it.valueUsd ?: 0.0 }
+                            if (tokenValue > 0) {
+                                val pct = riskyValue / tokenValue * 100
+                                Spacer(Modifier.height(10.dp))
+                                Text(
+                                    if (pct < 1) "Almost none of the token value is in risky tokens."
+                                    else "${"%.0f".format(pct)}% of the token value (${Fmt.usd(riskyValue)}) is in caution or high-risk tokens.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (pct >= 50) riskColor("high") else if (pct >= 10) riskColor("caution") else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
                     }
                 }
-            }
-            when {
-                error != null && r == null -> item { ErrorBox(error!!, onRetry = { reload++ }) }
-                r == null -> item { Loading(if (viewingOther) "Reading this wallet…" else "Reading your wallet…", Modifier.height(200.dp)) }
-                else -> {
-                    val reclaimable = r.emptyAccounts.size + r.dustAccounts.size
-                    if (reclaimable > 0 && !viewingOther && address != null && address == r.owner) item {
-                        SectionCard(Modifier.clickable { showCleanup = true }) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Filled.CleaningServices, null, tint = MaterialTheme.colorScheme.primary)
-                                Spacer(Modifier.width(12.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text("Reclaim up to ${Fmt.sol(r.reclaimableSol ?: reclaimable * RENT_PER_ACCOUNT)}", fontWeight = FontWeight.SemiBold)
-                                    Caption("${r.emptyAccounts.size} empty and ${r.dustAccounts.size} worthless token accounts are holding your SOL as rent.")
-                                }
-                                Button(onClick = { showCleanup = true }) { Text("Clean up") }
-                            }
-                        }
-                    }
-                    val risky = r.tokens.filter { it.level == "high" }
-                    if (risky.isNotEmpty()) item {
-                        SectionCard {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Filled.AutoAwesome, null, tint = RiskHigh)
-                                Spacer(Modifier.width(12.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text("${risky.size} high-risk ${if (risky.size == 1) "token" else "tokens"} in ${if (address == null) "this" else "your"} wallet", fontWeight = FontWeight.SemiBold)
-                                    Caption("Watch them to get alerts if liquidity is pulled or minting turns back on.")
-                                }
-                                OutlinedButton(onClick = {
-                                    scope.launch {
-                                        risky.forEach { t ->
-                                            app.store.addWatch(TokenReport(mint = t.mint, symbol = t.symbol, name = t.name, imageUrl = t.imageUrl,
-                                                priceUsd = t.priceUsd, verdict = Verdict(level = t.level ?: "unknown")))
-                                        }
-                                        toast(ctx, "Watching ${risky.size} tokens")
+                when {
+                    error != null && r == null -> item { ErrorBox(error!!, onRetry = { refreshNow() }) }
+                    r == null -> item { Loading(if (viewingOther) "Reading this wallet…" else "Reading your wallet…", Modifier.height(200.dp)) }
+                    else -> {
+                        val reclaimable = r.emptyAccounts.size + r.dustAccounts.size
+                        val step = cleanupStep
+                        if (step != null) item {
+                            SectionCard {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 3.dp)
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(step, fontWeight = FontWeight.SemiBold)
+                                        Caption("Cleaning up your wallet. Keep Tailcheck open until it's done.")
                                     }
-                                }) { Text("Watch all") }
-                            }
-                        }
-                    }
-                    item { SectionTitle("Holdings") }
-                    if (r.tokens.isEmpty()) item {
-                        SectionCard {
-                            Text("No tokens here yet", fontWeight = FontWeight.SemiBold)
-                            Caption(if (cluster == "devnet") "This wallet holds no tokens on devnet. Switch to Mainnet to see real holdings."
-                                else "This wallet holds no tokens on mainnet. Check a token from the Check tab, or look up another wallet below.")
-                        }
-                    }
-                    items(r.tokens.sortedByDescending { it.valueUsd ?: 0.0 }, key = { it.account }) { t ->
-                        SectionCard(Modifier.clickable { if (cluster == "mainnet") onOpen(t.mint) }) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                TokenAvatar(t.imageUrl, t.symbol, 38.dp)
-                                Spacer(Modifier.width(12.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(t.symbol?.let { "$$it" } ?: Extract.short(t.mint), fontWeight = FontWeight.SemiBold)
-                                    Caption("${Fmt.amount(t.uiAmount)} · ${Fmt.usd(t.priceUsd)}")
-                                }
-                                Column(horizontalAlignment = Alignment.End) {
-                                    Text(Fmt.usd(t.valueUsd), fontWeight = FontWeight.SemiBold)
-                                    RiskPill(t.level)
                                 }
                             }
                         }
-                    }
-                    if (!viewingOther) item {
-                        SectionCard {
-                            Text("Look up another wallet", fontWeight = FontWeight.SemiBold)
-                            Spacer(Modifier.height(8.dp))
-                            OutlinedTextField(
-                                value = lookupInput, onValueChange = { lookupInput = it }, singleLine = true,
-                                modifier = Modifier.fillMaxWidth(), placeholder = { Text("Wallet address") },
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                keyboardActions = KeyboardActions(onSearch = {
-                                    Extract.mint(lookupInput)?.let { lookup = it } ?: toast(ctx, "That isn't a Solana address.")
-                                }),
-                            )
+                        if (reclaimable > 0 && !viewingOther && address != null && address == r.owner) item {
+                            val canClean = step == null
+                            SectionCard(Modifier.clickable(enabled = canClean) { showCleanup = true }) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Filled.CleaningServices, null, tint = MaterialTheme.colorScheme.primary)
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text("Reclaim up to ${Fmt.sol(r.reclaimableSol ?: reclaimable * RENT_PER_ACCOUNT)}", fontWeight = FontWeight.SemiBold)
+                                        Caption("${r.emptyAccounts.size} empty and ${r.dustAccounts.size} worthless token accounts are holding your SOL as rent.")
+                                    }
+                                    Button(onClick = { showCleanup = true }, enabled = canClean) { Text("Clean up") }
+                                }
+                            }
                         }
+                        val risky = r.tokens.filter { it.level == "high" }
+                        if (risky.isNotEmpty()) item {
+                            SectionCard {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Filled.AutoAwesome, null, tint = riskColor("high"))
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text("${risky.size} high-risk ${if (risky.size == 1) "token" else "tokens"} in ${if (address == null) "this" else "your"} wallet", fontWeight = FontWeight.SemiBold)
+                                        Caption("Watch them to get alerts if liquidity is pulled or minting turns back on.")
+                                    }
+                                    OutlinedButton(onClick = {
+                                        scope.launch {
+                                            risky.forEach { t ->
+                                                app.store.addWatch(TokenReport(mint = t.mint, symbol = t.symbol, name = t.name, imageUrl = t.imageUrl,
+                                                    priceUsd = t.priceUsd, verdict = Verdict(level = t.level ?: "unknown")), levelSource = null)
+                                            }
+                                            toast(ctx, "Watching ${risky.size} tokens")
+                                        }
+                                    }) { Text("Watch all") }
+                                }
+                            }
+                        }
+                        item { SectionTitle("Holdings") }
+                        if (r.tokens.isEmpty()) item {
+                            SectionCard {
+                                Text("No tokens here yet", fontWeight = FontWeight.SemiBold)
+                                Caption(if (cluster == "devnet") "This wallet holds no tokens on devnet. Switch to Mainnet to see real holdings."
+                                    else "This wallet holds no tokens on mainnet. Check a token from the Check tab, or look up another wallet below.")
+                            }
+                        }
+                        items(r.tokens.sortedByDescending { it.valueUsd ?: 0.0 }, key = { it.account }) { t ->
+                            SectionCard(Modifier.clickable { if (cluster == "mainnet") onOpen(t.mint) }) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    TokenAvatar(t.imageUrl, t.symbol, 38.dp)
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(t.symbol?.let { "$$it" } ?: Extract.short(t.mint), fontWeight = FontWeight.SemiBold)
+                                        Caption("${Fmt.amount(t.uiAmount)} · ${Fmt.usd(t.priceUsd)}")
+                                    }
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        Text(Fmt.usd(t.valueUsd), fontWeight = FontWeight.SemiBold)
+                                        RiskPill(t.level)
+                                    }
+                                }
+                            }
+                        }
+                        if (!viewingOther) item {
+                            SectionCard {
+                                Text("Look up another wallet", fontWeight = FontWeight.SemiBold)
+                                Spacer(Modifier.height(8.dp))
+                                OutlinedTextField(
+                                    value = lookupInput, onValueChange = { lookupInput = it }, singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(), placeholder = { Text("Wallet address") },
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                    keyboardActions = KeyboardActions(onSearch = {
+                                        Extract.mint(lookupInput)?.let { lookup = it } ?: toast(ctx, "That isn't a Solana address.")
+                                    }),
+                                )
+                            }
+                        }
+                        item { AttributionLine(r.attribution) }
                     }
-                    item { AttributionLine(r.attribution) }
                 }
             }
         }
@@ -294,29 +345,52 @@ fun WalletScreen(onOpen: (String) -> Unit) {
             onConfirm = { close, burn ->
                 showCleanup = false
                 scope.launch {
-                    busy = true
+                    cleanupStep = "Preparing transactions…"
                     try {
-                        val build = Api.buildReclaim(ReclaimRequest(r.owner, cluster, close, burn))
-                        if (build.transactions.isEmpty()) toast(ctx, "Nothing to clean up.")
-                        else {
-                            val sigs = app.wallet.signAndSend(activity, build.transactions)
-                            result = Fmt.sol(build.reclaimSol) to sigs
-                            reload++
+                        val req = ReclaimRequest(r.owner, cluster, close, burn)
+                        var burnSkipped = false
+                        val build = try {
+                            Api.buildReclaim(req)
+                        } catch (e: ApiException) {
+                            // Burning needs prices; when they're unavailable, still close the empty accounts.
+                            if (e.status == 503 && e.code == "prices_unavailable" && close.isNotEmpty() && burn.isNotEmpty()) {
+                                burnSkipped = true
+                                Api.buildReclaim(req.copy(burnAndClose = emptyList()))
+                            } else if (e.status == 503 && e.code == "prices_unavailable") {
+                                throw ApiException(e.status, "Prices are unavailable right now, so burning is paused. Try again later.", e.code)
+                            } else throw e
                         }
+                        if (build.transactions.isEmpty()) {
+                            toast(ctx, if (build.skipped.isEmpty()) "Nothing to clean up." else "Nothing to clean up: ${skippedText(build.skipped.size)}")
+                        } else {
+                            cleanupStep = "Approve in your wallet…"
+                            val sigs = app.wallet.signAndSend(activity, build.transactions)
+                            result = ReclaimResult(Fmt.sol(build.reclaimSol), sigs, build.skipped.size, burnSkipped)
+                            refreshNow()
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (e: Exception) {
-                        toast(ctx, if (e is com.tailcheck.data.ApiException) e.message else WalletManager.describe(e))
+                        toast(ctx, if (e is ApiException) e.message else WalletManager.describe(e))
+                    } finally {
+                        cleanupStep = null
                     }
-                    busy = false
                 }
             },
         )
     }
-    result?.let { (sol, sigs) ->
+    result?.let { (sol, sigs, skipped, burnSkipped) ->
         val uri = LocalUriHandler.current
         AlertDialog(
             onDismissRequest = { result = null },
             title = { Text("Done: $sol reclaimed") },
-            text = { Text("${sigs.size} transaction${if (sigs.size == 1) "" else "s"} sent from your wallet. The SOL is back in your balance.") },
+            text = {
+                Text(
+                    "${sigs.size} transaction${if (sigs.size == 1) "" else "s"} sent from your wallet. The SOL is back in your balance." +
+                        (if (burnSkipped) "\n\nPrices are unavailable, so burning was skipped; empty accounts were closed." else "") +
+                        (if (skipped > 0) "\n\n" + skippedText(skipped) else "")
+                )
+            },
             confirmButton = { TextButton(onClick = { result = null }) { Text("OK") } },
             dismissButton = {
                 TextButton(onClick = {
@@ -326,6 +400,8 @@ fun WalletScreen(onOpen: (String) -> Unit) {
         )
     }
 }
+
+private fun skippedText(n: Int) = if (n == 1) "1 account was skipped." else "$n accounts were skipped."
 
 @Composable
 private fun CleanupDialog(report: WalletReport, onDismiss: () -> Unit, onConfirm: (List<String>, List<String>) -> Unit) {

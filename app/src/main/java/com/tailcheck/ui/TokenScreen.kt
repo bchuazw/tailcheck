@@ -1,13 +1,18 @@
 package com.tailcheck.ui
 
+import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -46,6 +51,8 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -53,9 +60,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -71,51 +81,83 @@ import com.tailcheck.data.ApiException
 import com.tailcheck.data.Extract
 import com.tailcheck.data.Reason
 import com.tailcheck.data.TokenReport
-import com.tailcheck.ui.theme.RiskCaution
-import com.tailcheck.ui.theme.RiskHigh
-import com.tailcheck.ui.theme.RiskLow
-import com.tailcheck.ui.theme.RiskUnknown
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+/** Last report per mint, so rotation or coming back from another screen doesn't start from a blank page. */
+private object TokenCache {
+    data class Entry(val report: TokenReport, val at: Long)
+
+    private val map = object : LinkedHashMap<String, Entry>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Entry>?) = size > 20
+    }
+
+    @Synchronized operator fun get(mint: String): Entry? = map[mint]
+    @Synchronized fun put(mint: String, r: TokenReport, at: Long) { map[mint] = Entry(r, at) }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TokenScreen(mint: String, onBack: () -> Unit, onAbout: () -> Unit = {}) {
+fun TokenScreen(mint: String, onBack: () -> Unit, onAbout: () -> Unit = {}, onLookupWallet: (String) -> Unit = {}) {
     val ctx = LocalContext.current
     val store = TailcheckApp.instance.store
     val scope = rememberCoroutineScope()
-    var report by remember { mutableStateOf<TokenReport?>(null) }
+    val cached = remember(mint) { TokenCache[mint] }
+    var report by remember(mint) { mutableStateOf(cached?.report) }
+    var fetchedAt by remember(mint) { mutableStateOf(cached?.at) }
     var error by remember { mutableStateOf<String?>(null) }
-    var loading by remember { mutableStateOf(true) }
-    var reloadKey by remember { mutableStateOf(0) }
+    var errorStatus by remember { mutableIntStateOf(0) }
+    var loading by remember { mutableStateOf(false) }
+    var reloadKey by rememberSaveable { mutableIntStateOf(0) }
+    // The reloadKey already loaded; survives rotation and navigation so those don't refetch.
+    var loadedKey by rememberSaveable(mint) { mutableIntStateOf(-1) }
+    val snackbar = remember { SnackbarHostState() }
     val watch by store.watchlist.collectAsState(initial = emptyList())
     val watching = watch.any { it.mint == (report?.mint ?: mint) }
+    val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (!ok) toast(ctx, "Notifications are off, so alerts will only show in the Watchlist.")
+    }
 
     LaunchedEffect(mint, reloadKey) {
+        if (loadedKey == reloadKey && report != null) return@LaunchedEffect
+        val firstLoad = report == null
         loading = true; error = null
+        var failure: String? = null
         try {
             val r = Api.token(mint)
-            report = r
+            val now = System.currentTimeMillis()
+            report = r; fetchedAt = now
+            TokenCache.put(mint, r, now)
+            loadedKey = reloadKey
             store.addRecent(r)
-            if (r.verdict.level == "high") buzz(ctx)
-        } catch (e: ApiException) {
-            error = e.message
+            // Only buzz the first time this token is shown, not on every refresh.
+            if (firstLoad && r.verdict.level == "high") buzz(ctx)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            error = "Couldn't read this token. Try again."
+            failure = (e as? ApiException)?.message ?: "Couldn't read this token. Try again."
+            errorStatus = (e as? ApiException)?.status ?: 0
         }
         loading = false
+        if (failure != null) {
+            if (report == null) error = failure
+            else snackbar.showSnackbar("Couldn't refresh: $failure")
+        }
     }
 
     Scaffold(
         contentWindowInsets = WindowInsets(0),
+        snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
                 windowInsets = WindowInsets(0),
                 title = { Text(report?.symbol?.let { "$$it" } ?: "Token check") },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
                 actions = {
-                    IconButton(onClick = { reloadKey++ }) { Icon(Icons.Filled.Refresh, "Refresh") }
+                    IconButton(onClick = { reloadKey++ }, enabled = !loading) { Icon(Icons.Filled.Refresh, "Refresh") }
                     report?.let { r ->
-                        IconButton(onClick = { ShareCard.share(ctx, r) }) { Icon(Icons.Filled.Share, "Share verdict") }
+                        IconButton(onClick = { scope.launch { ShareCard.share(ctx, r) } }) { Icon(Icons.Filled.Share, "Share verdict") }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
@@ -125,26 +167,43 @@ fun TokenScreen(mint: String, onBack: () -> Unit, onAbout: () -> Unit = {}) {
         Box(Modifier.padding(pad).fillMaxSize()) {
             val r = report
             when {
-                loading && r == null -> Loading("Checking ${Extract.short(mint)} with CoinGecko data…")
-                error != null && r == null -> ErrorBox(error!!, onRetry = { reloadKey++ })
                 r != null -> TokenBody(
                     r = r,
+                    fetchedAt = fetchedAt,
                     onAbout = onAbout,
+                    onRefresh = { if (!loading) reloadKey++ },
                     watching = watching,
                     onToggleWatch = {
                         scope.launch {
                             if (watching) { store.removeWatch(r.mint); toast(ctx, "Removed from watchlist") }
-                            else { store.addWatch(r); toast(ctx, "Watching ${r.symbol ?: "token"}. You'll get alerts on big moves.") }
+                            else {
+                                store.addWatch(r)
+                                toast(ctx, "Watching ${r.symbol ?: "token"}. You'll get alerts on big moves.")
+                                if (Build.VERSION.SDK_INT >= 33 &&
+                                    ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                                ) notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            }
                         }
                     },
                 )
+                error != null -> Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    ErrorBox(error!!, onRetry = { reloadKey++ })
+                    // A 404 for a well-formed address usually means it's a wallet, not a token.
+                    if (errorStatus == 404 && Extract.isAddress(mint)) {
+                        OutlinedButton(onClick = { onLookupWallet(mint) }) { Text("This may be a wallet: look it up") }
+                    }
+                }
+                else -> Loading("Checking ${Extract.short(mint)} with CoinGecko data…")
+            }
+            if (loading && r != null) {
+                LinearProgressIndicator(Modifier.fillMaxWidth().align(Alignment.TopCenter))
             }
         }
     }
 }
 
 @Composable
-private fun TokenBody(r: TokenReport, watching: Boolean, onToggleWatch: () -> Unit, onAbout: () -> Unit) {
+private fun TokenBody(r: TokenReport, fetchedAt: Long?, watching: Boolean, onToggleWatch: () -> Unit, onAbout: () -> Unit, onRefresh: () -> Unit) {
     val ctx = LocalContext.current
     val uri = LocalUriHandler.current
     var confirmTrade by remember { mutableStateOf(false) }
@@ -152,7 +211,7 @@ private fun TokenBody(r: TokenReport, watching: Boolean, onToggleWatch: () -> Un
     if (confirmTrade) {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { confirmTrade = false },
-            icon = { Icon(Icons.Filled.Warning, null, tint = RiskHigh) },
+            icon = { Icon(Icons.Filled.Warning, null, tint = riskColor("high")) },
             title = { Text("This token is high risk") },
             text = {
                 Text(r.verdict.reasons.filter { it.severity == "bad" }.joinToString("\n") { "• " + it.title } +
@@ -184,10 +243,17 @@ private fun TokenBody(r: TokenReport, watching: Boolean, onToggleWatch: () -> Un
             Column(horizontalAlignment = Alignment.End) {
                 Text(Fmt.usd(r.priceUsd), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Text(Fmt.pct(r.change24hPct) + " 24h", color = changeColor(r.change24hPct), style = MaterialTheme.typography.bodySmall)
+                if (fetchedAt != null) {
+                    // Re-read the clock every 30 s so "N min ago" keeps counting while the screen is open.
+                    val now by produceState(System.currentTimeMillis()) {
+                        while (true) { delay(30_000); value = System.currentTimeMillis() }
+                    }
+                    Text("Updated " + Fmt.ago(fetchedAt, now), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         }
 
-        VerdictCard(r, onAbout)
+        VerdictCard(r, onAbout, onRefresh)
 
         val pts = r.chart?.points?.mapNotNull { it.getOrNull(1) }.orEmpty()
         if (pts.size >= 2) {
@@ -261,7 +327,7 @@ private fun TokenBody(r: TokenReport, watching: Boolean, onToggleWatch: () -> Un
                 LinearProgressIndicator(
                     progress = { (top / 100).toFloat().coerceIn(0f, 1f) },
                     modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(50)),
-                    color = if (top >= 50) RiskHigh else if (top >= 30) RiskCaution else RiskLow,
+                    color = riskColor(if (top >= 50) "high" else if (top >= 30) "caution" else "low"),
                     trackColor = MaterialTheme.colorScheme.surfaceVariant,
                 )
                 Spacer(Modifier.height(4.dp))
@@ -269,13 +335,14 @@ private fun TokenBody(r: TokenReport, watching: Boolean, onToggleWatch: () -> Un
             }
         }
 
+        // CoinGecko/GeckoTerminal first so it always fits (it's the data source); Telegram only if there's room.
         val links = listOfNotNull(
-            r.links?.website?.let { "Website" to it },
-            r.links?.twitter?.let { "X" to (if (it.startsWith("http")) it else "https://x.com/$it") },
-            r.links?.telegram?.let { "Telegram" to (if (it.startsWith("http")) it else "https://t.me/$it") },
-            "Solscan" to "https://solscan.io/token/${r.mint}",
             (r.coingeckoCoinId?.let { "CoinGecko" to "https://www.coingecko.com/en/coins/$it" }
                 ?: ("GeckoTerminal" to "https://www.geckoterminal.com/solana/tokens/${r.mint}")),
+            r.links?.website?.let { "Website" to it },
+            r.links?.twitter?.let { "X" to (if (it.startsWith("http")) it else "https://x.com/$it") },
+            "Solscan" to "https://solscan.io/token/${r.mint}",
+            r.links?.telegram?.let { "Telegram" to (if (it.startsWith("http")) it else "https://t.me/$it") },
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             links.take(4).forEach { (label, url) ->
@@ -290,7 +357,7 @@ private fun TokenBody(r: TokenReport, watching: Boolean, onToggleWatch: () -> Un
 }
 
 @Composable
-fun VerdictCard(r: TokenReport, onAbout: (() -> Unit)? = null) {
+fun VerdictCard(r: TokenReport, onAbout: (() -> Unit)? = null, onRefresh: (() -> Unit)? = null) {
     val c = riskColor(r.verdict.level)
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(c.copy(alpha = 0.12f)).padding(16.dp)
@@ -315,7 +382,7 @@ fun VerdictCard(r: TokenReport, onAbout: (() -> Unit)? = null) {
         val order = mapOf("bad" to 0, "warn" to 1, "good" to 2)
         val reasons = r.verdict.reasons.sortedBy { order[it.severity] ?: 3 }
         if (reasons.isNotEmpty()) Spacer(Modifier.height(12.dp))
-        reasons.forEach { ReasonRow(it) }
+        reasons.forEach { ReasonRow(it, onRefresh.takeIf { _ -> it.code == "DATA_PARTIAL" }) }
         if (onAbout != null) {
             androidx.compose.material3.TextButton(onClick = onAbout, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
                 Text("How is this decided?", color = c, style = MaterialTheme.typography.labelLarge)
@@ -325,31 +392,36 @@ fun VerdictCard(r: TokenReport, onAbout: (() -> Unit)? = null) {
 }
 
 @Composable
-private fun ReasonRow(reason: Reason) {
-    val (icon, tint) = severityIcon(reason.severity)
+private fun ReasonRow(reason: Reason, onRefresh: (() -> Unit)? = null) {
+    val icon = severityIcon(reason.severity)
+    val tint = riskColor(when (reason.severity) { "bad" -> "high"; "good" -> "low"; else -> "caution" })
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
         Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp).padding(top = 1.dp))
         Spacer(Modifier.width(10.dp))
-        Column {
+        Column(Modifier.weight(1f)) {
             Text(reason.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
             if (reason.detail.isNotBlank()) Caption(reason.detail)
+        }
+        // "Some checks unavailable": a retry often fills the gaps.
+        if (onRefresh != null) {
+            androidx.compose.material3.TextButton(onClick = onRefresh) { Text("Refresh") }
         }
     }
 }
 
-private fun severityIcon(s: String): Pair<ImageVector, androidx.compose.ui.graphics.Color> = when (s) {
-    "bad" -> Icons.Filled.Cancel to RiskHigh
-    "good" -> Icons.Filled.CheckCircle to RiskLow
-    else -> Icons.Filled.Warning to RiskCaution
+private fun severityIcon(s: String): ImageVector = when (s) {
+    "bad" -> Icons.Filled.Cancel
+    "good" -> Icons.Filled.CheckCircle
+    else -> Icons.Filled.Warning
 }
 
 @Composable
 private fun CheckRow(label: String, ok: Boolean?, okText: String, badText: String) {
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         val (icon, tint) = when (ok) {
-            true -> Icons.Filled.CheckCircle to RiskLow
-            false -> Icons.Filled.Cancel to RiskHigh
-            null -> Icons.Outlined.HelpOutline to RiskUnknown
+            true -> Icons.Filled.CheckCircle to riskColor("low")
+            false -> Icons.Filled.Cancel to riskColor("high")
+            null -> Icons.Outlined.HelpOutline to riskColor(null)
         }
         Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(10.dp))

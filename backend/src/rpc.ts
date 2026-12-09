@@ -38,6 +38,17 @@ export function parseCluster(v: string | null | undefined): Cluster {
 
 let reqId = 1;
 
+// The keyless devnet endpoint that accepts Cloudflare egress (OnFinality's public node) rate-limits
+// bursts, so devnet calls go out one at a time with a small gap, and rate-limit answers back off.
+let devnetChain: Promise<void> = Promise.resolve();
+const DEVNET_GAP_MS = 250;
+function devnetSlot(): Promise<void> {
+  const slot = devnetChain.then(() => new Promise<void>((r) => setTimeout(r, DEVNET_GAP_MS)));
+  devnetChain = slot.catch(() => undefined);
+  return slot;
+}
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export async function rpc<T = any>(env: Env, cluster: Cluster, method: string, params: unknown[], timeoutMs = 10000, attempts?: number): Promise<T> {
   const urls = endpoints(env, cluster);
@@ -45,9 +56,13 @@ export async function rpc<T = any>(env: Env, cluster: Cluster, method: string, p
   let lastRpcError: RpcError | null = null;
   // Rotate through the endpoints (load-balanced public nodes differ: some Pocket nodes do not index
   // token accounts, the next request often lands on one that does).
-  const maxAttempts = attempts ?? urls.length * 2 + 1;
+  const maxAttempts = attempts ?? (cluster === 'devnet' ? urls.length * 3 + 2 : urls.length * 2 + 1);
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const url = urls[attempt % urls.length];
+    if (cluster === 'devnet') {
+      await devnetSlot();
+      if (attempt > 0) await sleep(Math.min(3000, 400 * attempt));
+    }
     let res: Response;
     try {
       res = await fetch(url, {
@@ -77,7 +92,7 @@ export async function rpc<T = any>(env: Env, cluster: Cluster, method: string, p
     if (body?.error) {
       const code = Number(body.error.code);
       // "Request blocked" / method not allowed on a public node, or node rate limiting: try the next one.
-      if ((code === -32602 && /blocked|token|secondary ind/i.test(String(body.error.message))) || /secondary ind/i.test(String(body.error.message)) || code === -32429 || code === -32005 || code === 429 || code === 403 || code === -32401) {
+      if ((code === -32602 && /blocked|token|secondary ind/i.test(String(body.error.message))) || /secondary ind/i.test(String(body.error.message)) || code === -32429 || code === -32029 || code === -32005 || code === 429 || code === 403 || code === -32401) {
         console.warn('rpc refused', code, new URL(url).host, method);
         lastTransport = true;
         continue;

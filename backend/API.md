@@ -29,13 +29,15 @@ explicitly allowed. The guide also asks that you:
   Codes: `invalid_mint`, `invalid_owner`, `invalid_cluster`, `invalid_kind`, `missing_mints`,
   `too_many_mints`, `invalid_json`, `invalid_body`, `invalid_account`, `duplicate_accounts`,
   `nothing_to_do`, `too_many_accounts`, `invalid_accounts` (+ `invalid: [{account, reason}]`),
-  `invalid_tx`, `unsigned_tx`, `tx_rejected`, `invalid_signature`, `token_not_found` (404),
-  `not_found` (404), `method_not_allowed` (405), `body_too_large` (413), `rate_limited` (429),
-  `upstream_error` (502), `rpc_error` (502), `upstream_busy` / `rpc_unavailable` /
-  `not_configured` (503), `upstream_timeout` (504), `internal_error` (500).
+  `invalid_tx`, `unsigned_tx`, `tx_rejected`, `invalid_signature`, `invalid_address`,
+  `token_not_found` (404), `not_found` (404), `method_not_allowed` (405), `body_too_large` (413),
+  `rate_limited` (429), `upstream_error` (502), `rpc_error` (502), `upstream_busy` /
+  `rpc_unavailable` / `not_configured` / `prices_unavailable` (503), `upstream_timeout` (504),
+  `internal_error` (500).
   Upstream payloads and the API key are never included.
 - Rate limit: 120 requests / minute / client IP (exact, Durable Object). 429 carries `Retry-After`.
-- Cache: responses are cached server-side (token 60 s, watch 45 s, radar 180 s, wallet 20 s), so
+- Cache: responses are cached server-side (token 60 s, or 15 s when `DATA_PARTIAL`; watch 45 s,
+  radar 180 s, wallet 20 s), so
   polling faster than that only returns the same data.
 
 ---
@@ -85,20 +87,40 @@ Field notes:
   pools have fewer points; if the main pool has < 24 points the next most-traded pool is tried.
 - `devHoldingPct`, `gtScore`, `gtVerified`, `coingeckoCoinId` may be `null`.
 - `verdict.reasons` are ordered bad, warn, good.
+- Partial data: if CoinGecko's token info call fails (an error, not a 404), the holder, top-10,
+  honeypot, dev-holding and GT-score checks are missing. The verdict then gets a `warn` reason
+  `{ "code": "DATA_PARTIAL", "title": "Some checks unavailable", "detail": "CoinGecko did not return
+  holder and honeypot data this time, so this verdict is incomplete. Refresh in a minute." }`, its
+  level is raised to at least `caution` (never `low`; `high` / `unknown` stay), the response is
+  cached only 15 s, and it is not shared with watch / radar / wallet as a full verdict. The app can
+  detect it with `verdict.reasons.some(r => r.code === "DATA_PARTIAL")` and offer a refresh.
 
 ## 2. `GET /v1/watch?mints=a,b,...` (max 30)
 
 Cheap bulk view for the home-screen widget and the 15-minute alert job: 1 CoinGecko multi call,
 1 simple-price call and 1 RPC read for authorities, cached 45 s. Unknown mints come back with nulls
-and `level: "unknown"`. `level` is the full verdict when one was computed in the last 5 minutes
-(someone opened the token), otherwise a lite verdict from the same engine using price, liquidity,
-FDV, volume, 24h change, pool age, trades and on-chain mint/freeze authority (no holder data).
+and `level: "unknown"`.
+
+`levelSource` says where `level` came from:
+
+- `"full"`: the level of the last complete `/v1/token` check of that mint (the same level the token
+  page shows). Every complete token check stores its level for 6 hours (the full verdict itself
+  for 5 minutes); checks with `DATA_PARTIAL` are not stored.
+- `"lite"`: no full level is available, so this is a lite verdict from the same engine using only
+  price, liquidity, FDV, volume, 24h change, pool age, trades and on-chain mint/freeze authority
+  (no holder, top-10, honeypot or dev data). It can differ from the token page.
+
+For alerts, only compare levels with the same `levelSource` (e.g. alert on a rise only when both
+the old and new level are `"full"`, or when both are `"lite"`), so a switch between sources is not
+reported as "risk went up". Note: the 6-hour level lives in the Worker's in-memory cache (the
+Cache API is not available on `*.workers.dev`), so a different Worker instance may still answer
+`"lite"`.
 
 ```json
 {
   "tokens": {
-    "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263": { "symbol": "Bonk", "name": "Bonk", "imageUrl": "https://coin-images.coingecko.com/coins/images/28600/large/bonk.jpg?1696527587", "priceUsd": 0.0000018811513034, "change24hPct": -2.347, "liquidityUsd": 1308300, "mintAuthority": false, "freezeAuthority": false, "level": "low" },
-    "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v": { "symbol": "USDC", "name": "USD Coin", "imageUrl": "https://coin-images.coingecko.com/coins/images/6319/large/USDC.png?1769615602", "priceUsd": 0.9992559153, "change24hPct": -0.4018, "liquidityUsd": 298582000, "mintAuthority": true, "freezeAuthority": true, "level": "low" }
+    "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263": { "symbol": "Bonk", "name": "Bonk", "imageUrl": "https://coin-images.coingecko.com/coins/images/28600/large/bonk.jpg?1696527587", "priceUsd": 0.0000018811513034, "change24hPct": -2.347, "liquidityUsd": 1308300, "mintAuthority": false, "freezeAuthority": false, "level": "low", "levelSource": "full" },
+    "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v": { "symbol": "USDC", "name": "USD Coin", "imageUrl": "https://coin-images.coingecko.com/coins/images/6319/large/USDC.png?1769615602", "priceUsd": 0.9992559153, "change24hPct": -0.4018, "liquidityUsd": 298582000, "mintAuthority": true, "freezeAuthority": true, "level": "low", "levelSource": "lite" }
   },
   "updatedAt": "2026-12-09T08:16:28.893Z",
   "attribution": { "text": "Powered by CoinGecko API", "url": "..." }
@@ -107,11 +129,16 @@ FDV, volume, 24h change, pool age, trades and on-chain mint/freeze authority (no
 
 ## 3. `GET /v1/radar?kind=trending|new`
 
-Top ~20 Solana pools (CoinGecko `trending_pools` / `new_pools`), one row per token, each run
-through the verdict engine with that pool's data plus the token's CoinGecko info (holders, top-10,
-authorities, honeypot, GT score). Cached 3 minutes. Additive fields: `poolAddress`, `dex`.
-`ageHours` is the pool's age. The radar level can differ slightly from a later full
-`/v1/token` check (different moment, and the full check also uses the 7-day holders trend).
+Top ~20 Solana pools (CoinGecko `trending_pools` / `new_pools`), one row per token. Cached 3
+minutes. Additive fields: `poolAddress`, `dex`, `levelSource`. `ageHours` is the listed pool's age.
+
+- `levelSource: "full"`: the level of the last complete `/v1/token` check (same rules as watch).
+- `levelSource: "lite"`: the verdict engine run on the token's market data plus its CoinGecko info
+  (holders, top-10, authorities, honeypot, GT score), but without the 7-day holders trend, so it can
+  still differ slightly from a later full check.
+- `liquidityUsd` is the token's total liquidity across its pools (as on the token page), falling back
+  to the listed pool's reserve when the token-level figure is unavailable. The verdict also uses the
+  token's oldest known pool for its age check, as `/v1/token` does.
 
 ```json
 {
@@ -120,7 +147,7 @@ authorities, honeypot, GT score). Cached 3 minutes. Additive fields: `poolAddres
     { "mint": "UZdgaUHZ2iN5Cr8rkJkkquBSdxPeTyuxw9t6T6mpump", "name": "Doomed Rocket", "symbol": "DOOROC", "imageUrl": null,
       "poolAddress": "6MPb8nj3qf6xaaJfepZ1LK9ChVZ5UY7Mf8YCoSPqwzbP", "dex": "pump-fun",
       "priceUsd": 0.0000017231, "change1hPct": 0, "change24hPct": 0, "liquidityUsd": null, "volume24hUsd": 23.3097,
-      "ageHours": 0, "level": "caution", "headline": "Caution: 1 red flag, 2 warnings" }
+      "ageHours": 0, "level": "caution", "headline": "Caution: 1 red flag, 2 warnings", "levelSource": "lite" }
   ],
   "updatedAt": "2026-12-09T08:16:29.557Z",
   "attribution": { "text": "Powered by CoinGecko API", "url": "..." }
@@ -163,6 +190,9 @@ Rules:
 - `dustAccounts` = non-zero balances worth < $1 **or** with no price / no liquidity, excluding
   decimals-0 tokens (NFTs, Seeker Genesis Token), wrapped SOL, frozen accounts and the same
   close-blockers. On devnet nothing has a price, so every fungible balance is dust.
+  Fails closed: "no price" only counts when CoinGecko's price lookup answered. If the price call
+  for a token fails, that token is never listed as dust (it stays in `tokens` with
+  `priceUsd: null`), so an outage can not turn real holdings into burn candidates.
 - `reclaimableSol` = rent locked in empty **and** dust accounts (what "clean up everything" returns);
   `reclaimableEmptySol` = empty accounts only.
 - `totalUsd` = tokens + SOL (SOL priced via wSOL on CoinGecko).
@@ -191,6 +221,7 @@ app to sign and send with Mobile Wallet Adapter (`signAndSendTransactions`):
   "owner": "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM", "cluster": "mainnet",
   "transactions": ["AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA..."],
   "reclaimSol": 0.010515729, "count": 3, "closed": 2, "burned": 1,
+  "skipped": [ { "account": "TB5FCqbNsnuLQgEjUuPaT9qtVPTT4U1A8rvi7qzEj2M", "reason": "not owned by this wallet" } ],
   "blockhash": "DoZXZx3dbGbmosKa7YHfr89emfSrQXtXnnJPYUmZ68Za", "lastValidBlockHeight": 457334123
 }
 ```
@@ -200,7 +231,14 @@ app to sign and send with Mobile Wallet Adapter (`signAndSendTransactions`):
   close blockers. `close` accounts must be empty (wrapped-SOL accounts may be closed with a balance:
   that just unwraps). `burnAndClose` accounts must hold a balance, not be wrapped SOL and not be
   decimals-0 (NFT/SGT); on mainnet a balance worth ≥ $2 is refused ("sell it instead of burning").
-  Any failure → 400 `invalid_accounts` with `invalid: [{account, reason}]` and nothing is built.
+- Partial success: accounts that fail a check are left out and listed in `skipped:
+  [{account, reason}]` (always present, `[]` when everything is valid); transactions are built for
+  the rest, and `count` / `closed` / `burned` / `reclaimSol` cover only what was built. Only when
+  **no** account is valid → 400 `invalid_accounts` with `invalid: [{account, reason}]`.
+- Burn guard fails closed: on mainnet, if the request contains accounts to burn and CoinGecko
+  prices cannot be fetched → 503 `prices_unavailable` ("Prices are unavailable right now, so burning
+  is paused. Closing empty accounts still works.") and nothing is built. Requests with only `close`
+  accounts do not need prices and still work; the app can retry with just the empty accounts.
 - Each transaction: SetComputeUnitLimit + SetComputeUnitPrice (20,000 µlamports/CU), then per
   account `BurnChecked` (if burning) + `CloseAccount` (rent → owner), using the right program
   (SPL Token or Token-2022). Packed greedily up to the 1232-byte limit (≈ 25 closes or ≈ 12
@@ -222,7 +260,33 @@ short reason (`tx_rejected`: expired blockhash, not enough SOL, bad signature, s
 `GET /v1/tx/{signature}` → `{ "signature", "cluster", "status", "slot" }` where `status` is
 `notFound | processed | confirmed | finalized | failed`.
 
-## 7. `GET /v1/health`
+## 7. `POST /v1/siws/verify`
+
+Checks a Sign-In-With-Solana (`solana:signIn` via Mobile Wallet Adapter) result, then whether that
+wallet holds a Seeker Genesis Token (same check as `/v1/wallet`, mainnet). Together this proves
+wallet control **and** SGT holding. Rate-limited like every route; never cached.
+
+```json
+{ "address": "<base58 wallet>", "signedMessage": "<base64 of the exact signed message bytes>", "signature": "<base64 64-byte ed25519 signature>" }
+```
+
+```json
+{ "address": "<wallet>", "verified": true, "seekerGenesis": true }
+{ "address": "<wallet>", "verified": false, "seekerGenesis": false, "reason": "bad_signature" }
+```
+
+- `verified` is `true` only when the ed25519 signature over `signedMessage` is valid for `address`
+  **and** the message text contains both `address` and the domain
+  `tailcheck-api.brian-aa8.workers.dev` (use it as the SIWS `domain`).
+- `reason` (only when `verified` is false): `bad_signature`, `malformed` (not base64 / empty /
+  over 4 KB), `address_not_in_message`, `domain_not_in_message`.
+- `seekerGenesis` is checked only for a verified address (otherwise `false`). An RPC failure
+  during that check returns the usual `rpc_error` / `rpc_unavailable` error; retry.
+- 400 `invalid_address` (bad base58), 400 `invalid_body` (missing / non-string fields).
+- The server does not track nonces: the message's `Issued At` / `Nonce` / `Expiration Time` are not
+  checked, so treat the result as a one-off proof, not a session.
+
+## 8. `GET /v1/health`
 
 `{ "ok": true, "service": "tailcheck-api", "version": "1.0.0", "coingecko": "configured", "time", "attribution" }`
 
@@ -282,6 +346,7 @@ issuer or ≥ 50,000 holders.
 | PRICE_CRASH | warn | 24h change ≤ −30% | +8 | The price fell 35% in the last 24 hours. |
 | LOW_ACTIVITY | warn | 24h volume < $1k or < 10 trades | +8 | Only $23 was traded in the last 24 hours, so it may be hard to sell at a fair price. |
 | GT_SCORE_LOW | warn | GeckoTerminal score < 25 | +10 | GeckoTerminal's trust score is 20/100, based on its liquidity, trading, age, info and holders. |
+| DATA_PARTIAL | warn | token info call failed (not 404); `/v1/token` only | 0 (level ≥ caution) | CoinGecko did not return holder and honeypot data this time, so this verdict is incomplete. Refresh in a minute. |
 | GT_SCORE_HIGH | good | GeckoTerminal score ≥ 70 | −5 | GeckoTerminal's trust score is 90/100. |
 | LISTED | good | CoinGecko coin id or GT-verified | −5 | CoinGecko tracks this token as a listed coin, which requires a basic review of the project. |
 

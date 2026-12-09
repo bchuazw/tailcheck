@@ -34,6 +34,8 @@ data class WatchItem(
     val lastChange24h: Double? = null,
     val lastLiquidity: Double? = null,
     val lastLevel: String? = null,
+    /** "full" or "lite": how [lastLevel] was computed. Levels from different sources aren't compared. */
+    val lastLevelSource: String? = null,
     val lastMintAuthority: Boolean? = null,
     val lastFreezeAuthority: Boolean? = null,
     val lastChecked: Long? = null,
@@ -88,13 +90,14 @@ class Store(private val context: Context) {
         it[kWatch] = Api.json.encodeToString(watchSer, transform(it.list(kWatch, watchSer)))
     }
 
-    suspend fun addWatch(r: TokenReport) = updateWatch { list ->
+    /** [levelSource]: "full" for a full token check; null when the level's origin is unknown. */
+    suspend fun addWatch(r: TokenReport, levelSource: String? = "full") = updateWatch { list ->
         if (list.any { it.mint == r.mint }) list
         else list + WatchItem(
             mint = r.mint, symbol = r.symbol, name = r.name, imageUrl = r.imageUrl,
             addedPrice = r.priceUsd, basePrice = r.priceUsd, baseLiquidity = r.liquidityUsd,
             lastPrice = r.priceUsd, lastChange24h = r.change24hPct, lastLiquidity = r.liquidityUsd,
-            lastLevel = r.verdict.level, lastMintAuthority = r.mintAuthority, lastFreezeAuthority = r.freezeAuthority,
+            lastLevel = r.verdict.level, lastLevelSource = levelSource, lastMintAuthority = r.mintAuthority, lastFreezeAuthority = r.freezeAuthority,
             lastChecked = System.currentTimeMillis(),
         )
     }

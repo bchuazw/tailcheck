@@ -186,6 +186,8 @@ async function buildWallet(env: Env, owner: string, cluster: Cluster, ctx?: Exec
       _a: a,
       _priced: pricedSet.has(a.mint) || cluster === 'devnet',
       _liq: t?.liquidityUsd ?? null,
+      // Did the price call for this mint's chunk answer? If it failed, "no price" is unknown, not dust.
+      _priceOk: cluster === 'devnet' || (t?.priceOk ?? false),
     };
   });
   tokens.sort((x, y) => (y.valueUsd ?? -1) - (x.valueUsd ?? -1));
@@ -196,7 +198,7 @@ async function buildWallet(env: Env, owner: string, cluster: Cluster, ctx?: Exec
 
   const dustAccounts = tokens
     .filter((t) => {
-      if (!t._priced || burnBlocker(t._a) || closeBlocker(t._a, owner)) return false;
+      if (!t._priced || !t._priceOk || burnBlocker(t._a) || closeBlocker(t._a, owner)) return false;
       const noMarket = t.priceUsd === null || !t._liq;
       return noMarket || (t.valueUsd ?? 0) < DUST_USD;
     })
@@ -211,7 +213,7 @@ async function buildWallet(env: Env, owner: string, cluster: Cluster, ctx?: Exec
     cluster,
     sol,
     solPriceUsd: solPrice,
-    tokens: tokens.map(({ _a, _priced, _liq, ...t }) => t),
+    tokens: tokens.map(({ _a, _priced, _liq, _priceOk, ...t }) => t),
     emptyAccounts,
     dustAccounts,
     totalUsd: round(tokensUsd + (solPrice ? sol * solPrice : 0)),

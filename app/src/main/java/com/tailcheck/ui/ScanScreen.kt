@@ -1,7 +1,15 @@
 package com.tailcheck.ui
 
 import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
+import androidx.core.app.ActivityCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -67,19 +75,32 @@ fun ScanScreen(onFound: (String) -> Unit, onBack: () -> Unit) {
     var granted by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
     }
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it }
+    // True once Android stops showing the permission prompt ("Don't ask again" or denied twice).
+    var permanentlyDenied by remember { mutableStateOf(false) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        granted = ok
+        val activity = ctx as? Activity
+        permanentlyDenied = !ok && activity != null &&
+            !ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.CAMERA)
+    }
     LaunchedEffect(Unit) { if (!granted) launcher.launch(Manifest.permission.CAMERA) }
+    // The user may grant the camera in Settings and come back.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        granted = ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+    }
     var lastMiss by remember { mutableStateOf<String?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
-        val img = runCatching { InputImage.fromFilePath(ctx, uri) }.getOrNull() ?: return@rememberLauncherForActivityResult
+        val img = runCatching { InputImage.fromFilePath(ctx, uri) }.getOrNull()
+        if (img == null) { lastMiss = MISS_ERROR; return@rememberLauncherForActivityResult }
         BarcodeScanning.getClient(BarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build())
             .process(img)
             .addOnSuccessListener { codes ->
                 val raw = codes.firstNotNullOfOrNull { it.rawValue }
                 val m = Extract.mint(raw)
-                if (m != null) onFound(m) else lastMiss = raw ?: "none"
+                if (m != null) onFound(m) else lastMiss = raw ?: MISS_NONE
             }
+            .addOnFailureListener { lastMiss = MISS_ERROR }
     }
     val pickImage = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
 
@@ -94,10 +115,20 @@ fun ScanScreen(onFound: (String) -> Unit, onBack: () -> Unit) {
             if (!granted) {
                 Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("Tailcheck needs the camera to read QR codes. Nothing is recorded or uploaded.", textAlign = TextAlign.Center)
+                    if (permanentlyDenied) {
+                        Spacer(Modifier.height(8.dp))
+                        Caption("Camera access is turned off. Allow it under Permissions in Tailcheck's settings.")
+                    }
                     Spacer(Modifier.height(16.dp))
-                    Button(onClick = { launcher.launch(Manifest.permission.CAMERA) }) { Text("Allow camera") }
+                    Button(onClick = {
+                        if (permanentlyDenied) openAppSettings(ctx) else launcher.launch(Manifest.permission.CAMERA)
+                    }) { Text(if (permanentlyDenied) "Open settings" else "Allow camera") }
                     Spacer(Modifier.height(8.dp))
                     OutlinedButton(onClick = pickImage) { Text("Scan from a screenshot instead") }
+                    lastMiss?.let {
+                        Spacer(Modifier.height(12.dp))
+                        Text(missMessage(it), color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
+                    }
                 }
             } else {
                 CameraScanner(onCode = { raw ->
@@ -107,7 +138,7 @@ fun ScanScreen(onFound: (String) -> Unit, onBack: () -> Unit) {
                 Box(Modifier.align(Alignment.Center).size(260.dp).border(3.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(24.dp)))
                 Column(Modifier.align(Alignment.BottomCenter).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
-                        lastMiss?.let { if (it == "none") "No QR code found in that image." else "That QR code has no Solana token address in it." }
+                        lastMiss?.let { missMessage(it) }
                             ?: "Point at a QR code with a token address, a pump.fun link or a Solana Pay request.",
                         color = Color.White, textAlign = TextAlign.Center,
                     )
@@ -119,6 +150,21 @@ fun ScanScreen(onFound: (String) -> Unit, onBack: () -> Unit) {
             }
         }
     }
+}
+
+private const val MISS_NONE = "\u0000none"
+private const val MISS_ERROR = "\u0000error"
+
+private fun missMessage(miss: String): String = when (miss) {
+    MISS_NONE -> "No QR code found in that image."
+    MISS_ERROR -> "Couldn't read that image. Try another screenshot."
+    else -> "That QR code has no Solana token address in it."
+}
+
+private fun openAppSettings(ctx: Context) {
+    val i = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", ctx.packageName, null))
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching { ctx.startActivity(i) }
 }
 
 @Composable

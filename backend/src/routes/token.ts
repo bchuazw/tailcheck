@@ -5,9 +5,36 @@ import { cg, cgFetch, Json } from '../coingecko';
 import { attribution, Env, HttpError, num, round } from '../http';
 import { chartPoints, holdersChange, parseInfo, parseTokenMarket } from '../market';
 import { getMultipleAccounts } from '../rpc';
-import { assess, Verdict } from '../verdict';
+import { assess, headline, Level, Reason, Verdict } from '../verdict';
 
 export const verdictKey = (mint: string) => `verdict:${mint}`;
+/** Long-lived copy of the last full verdict's level (watch / radar prefer it over a lite level). */
+export const levelKey = (mint: string) => `level:${mint}`;
+export const LEVEL_TTL_SEC = 6 * 3600;
+export const PARTIAL_TTL_SEC = 15;
+export interface StoredLevel {
+  level: Level;
+  headline: string;
+}
+
+export const DATA_PARTIAL: Reason = {
+  code: 'DATA_PARTIAL',
+  severity: 'warn',
+  title: 'Some checks unavailable',
+  detail: 'CoinGecko did not return holder and honeypot data this time, so this verdict is incomplete. Refresh in a minute.',
+};
+
+/** Mark a verdict as incomplete: adds DATA_PARTIAL and never lets it read as "Lower risk". */
+export function withPartialData(v: Verdict): Verdict {
+  const order = { bad: 0, warn: 1, good: 2 } as const;
+  const reasons = [...v.reasons, DATA_PARTIAL].sort((a, b) => order[a.severity] - order[b.severity]);
+  const level: Level = v.level === 'low' ? 'caution' : v.level;
+  const bad = reasons.filter((r) => r.severity === 'bad').length;
+  const warn = reasons.filter((r) => r.severity === 'warn').length;
+  return { ...v, level, headline: headline(level, bad, warn), reasons };
+}
+
+export const isPartial = (body: Json): boolean => !!body?.verdict?.reasons?.some((r: Reason) => r.code === 'DATA_PARTIAL');
 
 /** Fallback when CoinGecko has no authority info: read the mint account on chain. */
 async function onchainAuthorities(env: Env, mint: string): Promise<{ mintAuthority: boolean | null; freezeAuthority: boolean | null }> {
@@ -22,9 +49,15 @@ async function onchainAuthorities(env: Env, mint: string): Promise<{ mintAuthori
 }
 
 export async function buildToken(env: Env, mint: string, ctx?: ExecutionContext): Promise<Json> {
+  // A 404 from /info resolves to null ("no info"); any other failure means the holder / honeypot /
+  // dev checks are missing, so the verdict is marked partial instead of looking cleaner than it is.
+  let infoFailed = false;
   const [tok, infoRaw, hc, simple] = await Promise.all([
     cg.tokenWithPools(env, mint, ctx),
-    cg.tokenInfo(env, mint, ctx).catch(() => null),
+    cg.tokenInfo(env, mint, ctx).catch(() => {
+      infoFailed = true;
+      return null;
+    }),
     cg.holdersChart(env, mint, ctx).catch(() => null),
     cg.simplePrice(env, [mint], ctx).catch(() => null),
   ]);
@@ -66,7 +99,7 @@ export async function buildToken(env: Env, mint: string, ctx?: ExecutionContext)
   const holdersChange7d = holdersChange(hc);
   const coingeckoCoinId = m?.coingeckoCoinId ?? info?.coingeckoCoinId ?? null;
 
-  const verdict: Verdict = assess({
+  const assessed: Verdict = assess({
     mint,
     hasMarket,
     priceUsd: m?.priceUsd,
@@ -87,6 +120,7 @@ export async function buildToken(env: Env, mint: string, ctx?: ExecutionContext)
     gtVerified: info?.gtVerified,
     coingeckoCoinId,
   });
+  const verdict = infoFailed ? withPartialData(assessed) : assessed;
 
   return {
     mint,
@@ -126,12 +160,16 @@ const NOT_FOUND = { notFound: true };
 export async function getToken(env: Env, mint: string, ctx?: ExecutionContext): Promise<Json> {
   const body = await cached(
     `resp:token:${mint}`,
-    60,
+    (b: Json) => (isPartial(b) ? PARTIAL_TTL_SEC : 60),
     async () => {
       try {
         const b = await buildToken(env, mint, ctx);
-        // Share the full verdict with the cheap routes (watch / wallet / radar) for 5 minutes.
-        store(verdictKey(mint), b.verdict, 300, ctx);
+        if (!isPartial(b)) {
+          // Share the full verdict with the cheap routes (watch / wallet / radar) for 5 minutes, and
+          // its level for 6 hours so alert jobs compare like with like.
+          store(verdictKey(mint), b.verdict, 300, ctx);
+          store(levelKey(mint), { level: b.verdict.level, headline: b.verdict.headline } satisfies StoredLevel, LEVEL_TTL_SEC, ctx);
+        }
         return b;
       } catch (e) {
         if (e instanceof HttpError && e.status === 404) return NOT_FOUND; // negative-cache unknown mints

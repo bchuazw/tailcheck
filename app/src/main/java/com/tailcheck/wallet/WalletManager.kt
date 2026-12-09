@@ -16,6 +16,13 @@ import com.solanamobile.seekerconnect.android.MwaSeekerLink
 import com.solanamobile.seekerconnect.android.SharedPreferencesAuthorizationCache
 import com.solanamobile.seekerconnect.compose.SeekerConnectDialogState
 import com.tailcheck.BuildConfig
+import com.tailcheck.data.Api
+import com.tailcheck.data.SiwsVerifyRequest
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -47,12 +54,39 @@ class WalletManager(private val app: Application) {
         dialogs,
     )
 
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var verifyJob: Job? = null
+
     suspend fun useCluster(c: String) {
         if (c == cluster) return
         cluster = c
         connect = build(c)
+        resetVerification()
         _address.value = null
         restore()
+    }
+
+    private fun resetVerification() {
+        verifyJob?.cancel()
+        _verified.value = false
+    }
+
+    /**
+     * Has the proxy check the Sign In With Solana signature. Runs in the background so a slow or
+     * failed check never blocks the connection; [verified] stays false unless the server confirms.
+     */
+    private fun verifyWithBackend(address: String, signedMessage: ByteArray, signature: ByteArray) {
+        verifyJob?.cancel()
+        verifyJob = scope.launch {
+            val req = SiwsVerifyRequest(
+                address = address,
+                signedMessage = Base64.encodeToString(signedMessage, Base64.NO_WRAP),
+                signature = Base64.encodeToString(signature, Base64.NO_WRAP),
+            )
+            val res = runCatching { Api.verifySiws(req) }.getOrNull()
+            val ok = res != null && res.verified && (res.address == null || res.address == address)
+            if (_address.value == address) _verified.value = ok
+        }
     }
 
     suspend fun restore() {
@@ -75,22 +109,22 @@ class WalletManager(private val app: Application) {
             nonce = UUID.randomUUID().toString().replace("-", "").take(16),
             issuedAt = Instant.now().toString(),
         )
-        val a = try {
-            val res = connect.signIn(host, payload)
-            _verified.value = res.signature.isNotEmpty()
-            res.address
+        resetVerification()
+        val signIn = try {
+            connect.signIn(host, payload)
         } catch (e: SeekerConnectException) {
             if (e.code == SeekerConnectException.Code.AUTHORIZATION_DECLINED || e.code == SeekerConnectException.Code.CANCELLED) throw e
-            _verified.value = false
-            connect.connect(host).accounts.first().address
+            null
         }
+        val a = signIn?.address ?: connect.connect(host).accounts.first().address
         _address.value = a
+        if (signIn != null && signIn.signature.isNotEmpty()) verifyWithBackend(a, signIn.signedMessage, signIn.signature)
         return a
     }
 
     suspend fun disconnect() {
         runCatching { connect.disconnect() }
-        _verified.value = false
+        resetVerification()
         _address.value = null
     }
 

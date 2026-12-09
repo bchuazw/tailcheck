@@ -9,7 +9,18 @@ import { Env, num } from '../http';
 import { parseTokenMarket, TokenMarket } from '../market';
 import { Cluster, getMultipleAccounts } from '../rpc';
 import { assess, Level, Verdict } from '../verdict';
-import { verdictKey } from './token';
+import { levelKey, StoredLevel, verdictKey } from './token';
+
+export type LevelSource = 'full' | 'lite';
+
+/**
+ * The level of the last full /v1/token check (5-minute verdict, else the 6-hour level copy), or
+ * null when only a lite level could be computed.
+ */
+export async function fullLevel(mint: string): Promise<StoredLevel | null> {
+  const v = (await peek<Verdict>(verdictKey(mint))) ?? (await peek<StoredLevel>(levelKey(mint)));
+  return v ? { level: v.level, headline: v.headline } : null;
+}
 
 export interface LiteToken {
   mint: string;
@@ -21,6 +32,9 @@ export interface LiteToken {
   freezeAuthority: boolean | null;
   level: Level;
   headline: string | null;
+  levelSource: LevelSource;
+  /** true when the price lookup covering this mint answered (a missing price then means "no price"). */
+  priceOk: boolean;
 }
 
 function chunks<T>(a: T[], n: number): T[][] {
@@ -38,9 +52,10 @@ export async function liteTokens(
   const out = new Map<string, LiteToken>();
   if (mints.length === 0) return out;
 
+  const simpleChunks = chunks(mints, 100);
   const [multis, simples, auth] = await Promise.all([
     Promise.all(chunks(mints, 50).map((c) => cg.multi(env, c, ctx).catch(() => null))),
-    Promise.all(chunks(mints, 100).map((c) => cg.simplePrice(env, c, ctx).catch(() => null))),
+    Promise.all(simpleChunks.map((c) => cg.simplePrice(env, c, ctx).catch(() => null))),
     opts.authorities
       ? Promise.resolve(opts.authorities)
       : getMultipleAccounts(env, opts.cluster ?? 'mainnet', mints, 'jsonParsed')
@@ -67,6 +82,10 @@ export async function liteTokens(
   const change = new Map<string, number>();
   const reserve = new Map<string, number>();
   const vol = new Map<string, number>();
+  const priceOk = new Set<string>();
+  simples.forEach((s, i) => {
+    if (s) for (const mint of simpleChunks[i]) priceOk.add(mint);
+  });
   for (const s of simples) {
     const a = s?.data?.attributes;
     if (!a) continue;
@@ -84,7 +103,7 @@ export async function liteTokens(
       const liq = reserve.get(mint);
       const liquidityUsd = liq !== undefined && liq > 0 ? liq : m?.liquidityUsd ?? null;
       const change24hPct = change.get(mint) ?? m?.mainPool?.change24hPct ?? null;
-      const full = await peek<Verdict>(verdictKey(mint));
+      const full = await fullLevel(mint);
       const v =
         full ??
         assess({
@@ -111,6 +130,8 @@ export async function liteTokens(
         freezeAuthority: a?.freezeAuthority ?? null,
         level: v.level,
         headline: v.headline,
+        levelSource: full ? 'full' : 'lite',
+        priceOk: priceOk.has(mint),
       });
     }),
   );

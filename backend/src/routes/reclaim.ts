@@ -129,37 +129,42 @@ export async function buildReclaim(env: Env, body: Body, clusterParam: string | 
     getMultipleAccounts(env, cluster, all, 'jsonParsed'),
     rpc<{ value: { blockhash: string; lastValidBlockHeight: number } }>(env, cluster, 'getLatestBlockhash', [{ commitment: 'confirmed' }]),
   ]);
-  const invalid: { account: string; reason: string }[] = [];
-  const ops: Op[] = [];
+  // Accounts that cannot be reclaimed are skipped with a reason; the rest are still built.
+  const skipped: { account: string; reason: string }[] = [];
+  let ops: Op[] = [];
   all.forEach((addr, i) => {
     const burn = i >= close.length;
     const parsed = accs[i] ? parseTokenAccount(addr, accs[i]) : null;
-    if (!parsed) return invalid.push({ account: addr, reason: 'not a token account (or it no longer exists)' });
+    if (!parsed) return skipped.push({ account: addr, reason: 'not a token account (or it no longer exists)' });
     const blocker = closeBlocker(parsed, owner) ?? (burn ? burnBlocker(parsed) : parsed.amount !== '0' && !parsed.isNative ? 'account still holds tokens; use burnAndClose' : null);
-    if (blocker) return invalid.push({ account: addr, reason: blocker });
+    if (blocker) return skipped.push({ account: addr, reason: blocker });
     ops.push({ account: parsed, burn });
   });
 
-  // Never burn something that is worth real money (mainnet only; devnet has no prices).
-  const burnOps = ops.filter((o) => o.burn);
-  if (cluster === 'mainnet' && burnOps.length) {
-    const mints = [...new Set(burnOps.map((o) => o.account.mint))];
+  // Never burn something that is worth real money (mainnet only; devnet has no prices). Fails
+  // closed: if prices cannot be fetched, burning is refused (pure close requests still work).
+  if (cluster === 'mainnet' && ops.some((o) => o.burn)) {
+    const mints = [...new Set(ops.filter((o) => o.burn).map((o) => o.account.mint))];
     const prices = new Map<string, number>();
     for (let i = 0; i < mints.length; i += 100) {
       const r = await cg.simplePrice(env, mints.slice(i, i + 100)).catch(() => null);
+      if (!r) throw new HttpError(503, 'prices_unavailable', 'Prices are unavailable right now, so burning is paused. Closing empty accounts still works.');
       for (const [k, v] of Object.entries(r?.data?.attributes?.token_prices ?? {})) if (num(v) !== null) prices.set(k, num(v)!);
     }
-    for (const o of burnOps) {
-      const p = prices.get(o.account.mint);
+    ops = ops.filter((o) => {
+      const p = o.burn ? prices.get(o.account.mint) : undefined;
       if (p !== undefined && o.account.uiAmount * p >= BURN_MAX_USD) {
-        invalid.push({ account: o.account.account, reason: `balance is worth about $${(o.account.uiAmount * p).toFixed(2)}; sell it instead of burning` });
+        skipped.push({ account: o.account.account, reason: `balance is worth about $${(o.account.uiAmount * p).toFixed(2)}; sell it instead of burning` });
+        return false;
       }
-    }
+      return true;
+    });
   }
 
-  if (invalid.length) {
+  // Partial success: build what is valid and report the rest; 400 only when nothing is valid.
+  if (ops.length === 0) {
     return json(
-      { error: 'invalid_accounts', message: `${invalid.length} account(s) cannot be reclaimed: ${invalid[0].reason}.`, invalid },
+      { error: 'invalid_accounts', message: `${skipped.length} account(s) cannot be reclaimed: ${skipped[0].reason}.`, invalid: skipped },
       400,
     );
   }
@@ -174,7 +179,8 @@ export async function buildReclaim(env: Env, body: Body, clusterParam: string | 
     reclaimSol: lamports / 1e9,
     count: ops.length,
     closed: ops.filter((o) => !o.burn).length,
-    burned: burnOps.length,
+    burned: ops.filter((o) => o.burn).length,
+    skipped,
     blockhash: bh.value.blockhash,
     lastValidBlockHeight: bh.value.lastValidBlockHeight,
   });

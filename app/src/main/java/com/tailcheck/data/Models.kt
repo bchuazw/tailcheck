@@ -91,6 +91,8 @@ data class WatchToken(
     val mintAuthority: Boolean? = null,
     val freezeAuthority: Boolean? = null,
     val level: String? = null,
+    /** "full" (complete risk check) or "lite" (quick check from fewer sources). */
+    val levelSource: String? = null,
 )
 
 @Serializable
@@ -109,6 +111,8 @@ data class RadarPool(
     val volume24hUsd: Double? = null,
     val ageHours: Double? = null,
     val level: String? = null,
+    /** "full" or "lite", as in [WatchToken.levelSource]. */
+    val levelSource: String? = null,
     val headline: String? = null,
 )
 
@@ -166,7 +170,33 @@ data class ReclaimRequest(
 )
 
 @Serializable
-data class ReclaimBuild(val transactions: List<String> = emptyList(), val reclaimSol: Double? = null, val count: Int = 0)
+data class Skipped(val account: String = "", val reason: String = "")
+
+@Serializable
+data class ReclaimBuild(
+    val transactions: List<String> = emptyList(),
+    val reclaimSol: Double? = null,
+    val count: Int = 0,
+    /** Accounts the proxy left out (e.g. no longer empty). */
+    val skipped: List<Skipped> = emptyList(),
+)
+
+@Serializable
+data class SiwsVerifyRequest(
+    val address: String,
+    /** Base64 of the exact message bytes the wallet signed. */
+    val signedMessage: String,
+    /** Base64 of the signature. */
+    val signature: String,
+)
+
+@Serializable
+data class SiwsVerifyResponse(
+    val address: String? = null,
+    val verified: Boolean = false,
+    val seekerGenesis: Boolean = false,
+    val reason: String? = null,
+)
 
 @Serializable
 data class ApiError(val error: String? = null, val message: String? = null, val details: JsonElement? = null)

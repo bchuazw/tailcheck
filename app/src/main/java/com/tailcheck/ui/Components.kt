@@ -44,10 +44,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.SubcomposeAsyncImage
 import com.tailcheck.data.Attribution
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import com.tailcheck.ui.theme.RiskCaution
+import com.tailcheck.ui.theme.RiskCautionLight
 import com.tailcheck.ui.theme.RiskHigh
+import com.tailcheck.ui.theme.RiskHighLight
 import com.tailcheck.ui.theme.RiskLow
+import com.tailcheck.ui.theme.RiskLowLight
 import com.tailcheck.ui.theme.RiskUnknown
+import com.tailcheck.ui.theme.RiskUnknownLight
 import java.util.Locale
 import kotlin.math.abs
 
@@ -105,8 +112,8 @@ object Fmt {
 
     fun sol(v: Double?): String = if (v == null) "—" else String.format(Locale.US, "%.4f SOL", v)
 
-    fun ago(ms: Long): String {
-        val m = (System.currentTimeMillis() - ms) / 60000
+    fun ago(ms: Long, now: Long = System.currentTimeMillis()): String {
+        val m = (now - ms) / 60000
         return when {
             m < 1 -> "just now"
             m < 60 -> "$m min ago"
@@ -116,12 +123,27 @@ object Fmt {
     }
 }
 
-fun riskColor(level: String?): Color = when (level) {
+/** Risk color for dark backgrounds (the share card and the widget are always dark). */
+fun riskColorDark(level: String?): Color = when (level) {
     "low" -> RiskLow
     "caution" -> RiskCaution
     "high" -> RiskHigh
     else -> RiskUnknown
 }
+
+private fun riskColorLight(level: String?): Color = when (level) {
+    "low" -> RiskLowLight
+    "caution" -> RiskCautionLight
+    "high" -> RiskHighLight
+    else -> RiskUnknownLight
+}
+
+@Composable
+private fun isLightTheme(): Boolean = MaterialTheme.colorScheme.background.luminance() > 0.5f
+
+/** Risk color that keeps enough contrast in both the dark and the light theme. */
+@Composable
+fun riskColor(level: String?): Color = if (isLightTheme()) riskColorLight(level) else riskColorDark(level)
 
 fun riskLabel(level: String?): String = when (level) {
     "low" -> "Lower risk"
@@ -130,15 +152,24 @@ fun riskLabel(level: String?): String = when (level) {
     else -> "Not enough data"
 }
 
-fun changeColor(v: Double?): Color = when {
-    v == null -> RiskUnknown
-    v >= 0 -> RiskLow
-    else -> RiskHigh
+private fun changeLevel(v: Double?): String? = when {
+    v == null -> null
+    v >= 0 -> "low"
+    else -> "high"
 }
 
+fun changeColorDark(v: Double?): Color = riskColorDark(changeLevel(v))
+
 @Composable
-fun RiskDot(level: String?, size: Dp = 10.dp) {
-    Box(Modifier.size(size).clip(CircleShape).background(riskColor(level)))
+fun changeColor(v: Double?): Color = riskColor(changeLevel(v))
+
+@Composable
+fun RiskDot(level: String?, size: Dp = 10.dp, describe: Boolean = true) {
+    val label = riskLabel(level)
+    Box(
+        Modifier.size(size).clip(CircleShape).background(riskColor(level))
+            .then(if (describe) Modifier.semantics { contentDescription = label } else Modifier)
+    )
 }
 
 @Composable
@@ -151,7 +182,7 @@ fun RiskPill(level: String?, modifier: Modifier = Modifier) {
             .padding(horizontal = 10.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        RiskDot(level, 8.dp)
+        RiskDot(level, 8.dp, describe = false)
         Spacer(Modifier.width(6.dp))
         Text(riskLabel(level), color = c, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
     }
@@ -257,7 +288,7 @@ fun Loading(text: String = "Loading…", modifier: Modifier = Modifier) {
 @Composable
 fun ErrorBox(message: String, onRetry: (() -> Unit)? = null, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Icon(Icons.Outlined.ErrorOutline, null, tint = RiskHigh, modifier = Modifier.size(36.dp))
+        Icon(Icons.Outlined.ErrorOutline, null, tint = riskColor("high"), modifier = Modifier.size(36.dp))
         Spacer(Modifier.height(10.dp))
         Text(message, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurface)
         if (onRetry != null) {

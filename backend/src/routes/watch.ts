@@ -4,6 +4,7 @@ import { cached } from '../cache';
 import { attribution, Env, HttpError, round } from '../http';
 import { isValidAddress } from '../validate';
 import { liteTokens } from './lite';
+import { getToken } from './token';
 
 export const MAX_WATCH = 30;
 
@@ -25,6 +26,23 @@ export async function getWatch(env: Env, rawMints: string | null, ctx?: Executio
     45,
     async () => {
       const lite = await liteTokens(env, mints, { ctx });
+      // Watchlists drive "risk went up" alerts, so every level here comes from the full check (the
+      // same one the token page shows). Full checks are cached 60 s; run at most 5 at a time.
+      const full = new Map<string, { level: string; headline: string }>();
+      const need = mints.filter((m) => lite.get(m)?.levelSource !== 'full');
+      let next = 0;
+      await Promise.all(Array.from({ length: Math.min(5, need.length) }, async () => {
+        while (next < need.length) {
+          const m = need[next++];
+          try {
+            const r = await getToken(env, m, ctx);
+            const partial = (r?.verdict?.reasons ?? []).some((x: { code?: string }) => x.code === 'DATA_PARTIAL');
+            if (r?.verdict?.level && !partial) full.set(m, { level: r.verdict.level, headline: r.verdict.headline });
+          } catch {
+            /* keep the lite level */
+          }
+        }
+      }));
       const tokens: Record<string, unknown> = {};
       for (const mint of mints) {
         const t = lite.get(mint);
@@ -37,7 +55,8 @@ export async function getWatch(env: Env, rawMints: string | null, ctx?: Executio
           liquidityUsd: round(t?.liquidityUsd ?? null),
           mintAuthority: t?.mintAuthority ?? null,
           freezeAuthority: t?.freezeAuthority ?? null,
-          level: t?.level ?? 'unknown',
+          level: full.get(mint)?.level ?? t?.level ?? 'unknown',
+          levelSource: full.has(mint) ? 'full' : (t?.levelSource ?? 'lite'),
         };
       }
       return { tokens, updatedAt: new Date().toISOString(), attribution: attribution(env) };

@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -32,22 +33,33 @@ import kotlin.math.abs
 /** Every ~15 minutes: refresh watched tokens, raise alerts, refresh the home-screen widget. */
 class AlertWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
 
-    override suspend fun doWork(): Result {
-        val store = TailcheckApp.instance.store
-        val items = store.watchNow()
-        if (items.isEmpty()) { WatchWidget.refresh(applicationContext); return Result.success() }
-        val fresh = runCatching { Api.watch(items.map { it.mint }).tokens }.getOrElse { return Result.retry() }
-        val events = mutableListOf<AlertEvent>()
-        store.updateWatch { list -> list.map { item -> fresh[item.mint]?.let { evaluate(item, it, events) } ?: item } }
-        events.forEach { e ->
-            store.addAlert(e)
-            notify(applicationContext, e)
-        }
-        WatchWidget.refresh(applicationContext)
-        return Result.success()
-    }
+    override suspend fun doWork(): Result =
+        if (runCatching { checkWatchlist(applicationContext) }.isSuccess) Result.success() else Result.retry()
 
     companion object {
+        /**
+         * Fetches fresh data for every watched token, applies the alert rules, stores and posts the
+         * resulting alerts and redraws the widget. Used by the worker and the Watchlist's refresh.
+         * Throws if the data can't be fetched.
+         */
+        suspend fun checkWatchlist(ctx: Context) {
+            val store = TailcheckApp.instance.store
+            val items = store.watchNow()
+            if (items.isNotEmpty()) {
+                val fresh = Api.watch(items.map { it.mint }).tokens
+                val events = mutableListOf<AlertEvent>()
+                store.updateWatch { list ->
+                    events.clear()
+                    list.map { item -> fresh[item.mint]?.let { evaluate(item, it, events) } ?: item }
+                }
+                events.forEach { e ->
+                    store.addAlert(e)
+                    notify(ctx, e)
+                }
+            }
+            WatchWidget.refresh(ctx)
+        }
+
         private const val PERIODIC = "watch-alerts"
         private const val NOW = "watch-alerts-now"
         private val rank = mapOf("low" to 0, "caution" to 1, "high" to 2)
@@ -93,7 +105,8 @@ class AlertWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
                 if (t.freezeAuthority == true && item.lastFreezeAuthority == false)
                     events += AlertEvent(item.mint, item.symbol, "$sym: freeze authority is active", "The creator can freeze holders' tokens so they can't be sold.")
                 val was = rank[item.lastLevel]; val now = rank[t.level]
-                if (was != null && now != null && now > was)
+                // A "lite" level and a "full" level aren't comparable, so only alert within the same source.
+                if (was != null && now != null && now > was && item.lastLevelSource == t.levelSource)
                     events += AlertEvent(item.mint, item.symbol, "$sym risk went up to ${t.level}", "Tailcheck's verdict got worse. Tap to see what changed.")
             }
             return item.copy(
@@ -101,6 +114,7 @@ class AlertWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
                 basePrice = basePrice, baseLiquidity = baseLiq,
                 lastPrice = price ?: item.lastPrice, lastChange24h = t.change24hPct ?: item.lastChange24h,
                 lastLiquidity = liq ?: item.lastLiquidity, lastLevel = t.level ?: item.lastLevel,
+                lastLevelSource = if (t.level != null) t.levelSource else item.lastLevelSource,
                 lastMintAuthority = t.mintAuthority ?: item.lastMintAuthority,
                 lastFreezeAuthority = t.freezeAuthority ?: item.lastFreezeAuthority,
                 lastChecked = System.currentTimeMillis(),
@@ -108,6 +122,16 @@ class AlertWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
         }
 
         private fun fmtPrice(v: Double) = if (v >= 0.01) "\$${"%,.4f".format(v)}" else "\$${"%.10f".format(v).trimEnd('0')}"
+
+        /** False when the runtime permission is missing or the user blocked Tailcheck's notifications in Settings. */
+        fun notificationsEnabled(ctx: Context): Boolean = NotificationManagerCompat.from(ctx).areNotificationsEnabled()
+
+        fun openNotificationSettings(ctx: Context) {
+            val i = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            runCatching { ctx.startActivity(i) }
+        }
 
         fun notify(ctx: Context, e: AlertEvent) {
             if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&

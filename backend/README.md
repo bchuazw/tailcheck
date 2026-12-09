@@ -19,7 +19,7 @@ src/market.ts         CoinGecko JSON -> typed market/info/holders/chart data
 src/coingecko.ts      CoinGecko Pro client + per-endpoint cache TTLs
 src/cache.ts          2-level cache (in-isolate Map + Workers Cache API) with request coalescing
 src/rpc.ts            Solana JSON-RPC with endpoint fallback, timeouts, retries
-src/routes/*.ts       token, watch, radar, wallet, reclaim, send/tx
+src/routes/*.ts       token, watch, radar, wallet, reclaim, send/tx, siws
 test/*.test.ts        verdict engine + route tests (fetch mocked; fixtures are real CoinGecko responses)
 scripts/devnet-demo-wallet.ts   seeds a devnet wallet with empty + dust token accounts
 scripts/devnet-e2e.ts           wallet -> build -> sign -> send -> status, against the live API
@@ -30,7 +30,7 @@ scripts/local-call.ts           call the Worker handler in Node with .dev.vars (
 
 ```bash
 npm install
-npm test                 # node:test + tsx (44 tests)
+npm test                 # node:test + tsx (62 tests)
 npm run typecheck
 npx wrangler deploy
 ```
@@ -86,11 +86,11 @@ npx tsx scripts/devnet-e2e.ts                      # wallet -> build -> sign -> 
 | Data | TTL |
 | --- | --- |
 | token + top pools, holders chart, OHLCV, info | 60 s / 120 s / 120 s / 120 s |
-| `/v1/token` response | 60 s (verdict shared with watch/wallet/radar for 300 s) |
+| `/v1/token` response | 60 s, 15 s if `DATA_PARTIAL` (verdict shared with watch/wallet/radar for 300 s, its level for 6 h) |
 | tokens/multi, simple price | 60 s |
 | `/v1/watch` response | 45 s |
 | trending / new pools, `/v1/radar` response | 120 s / 180 s |
 | `/v1/wallet` response | 20 s (`?fresh=1` bypasses, e.g. after a clean-up) |
 
 An uncached token check costs 5-6 CoinGecko calls; a 30-mint watch costs 2; a radar refresh costs
-1 + up to 20 (info per token, cached 120 s). Concurrent identical misses share one upstream call.
+2 + up to 20 (info per token, cached 120 s). Concurrent identical misses share one upstream call.

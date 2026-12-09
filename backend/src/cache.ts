@@ -55,7 +55,9 @@ export async function peek<T>(key: string): Promise<T | undefined> {
   }
 }
 
-export async function cached<T>(key: string, ttlSec: number, fn: () => Promise<T>, ctx?: ExecutionContext): Promise<T> {
+/** `ttl` may be a function of the computed value (e.g. shorter TTL for partial data). */
+export async function cached<T>(key: string, ttl: number | ((v: T) => number), fn: () => Promise<T>, ctx?: ExecutionContext): Promise<T> {
+  const ttlOf = (v: T) => (typeof ttl === 'function' ? ttl(v) : ttl);
   const v = l1Get(key);
   if (v !== undefined) return v as T;
 
@@ -70,7 +72,7 @@ export async function cached<T>(key: string, ttlSec: number, fn: () => Promise<T
         const r = await c.match(url);
         if (r) {
           const val = (await r.json()) as T;
-          l1Set(key, val, Math.min(ttlSec, 30));
+          l1Set(key, val, Math.min(ttlOf(val), 30));
           return val;
         }
       } catch {
@@ -78,6 +80,7 @@ export async function cached<T>(key: string, ttlSec: number, fn: () => Promise<T
       }
     }
     const val = await fn();
+    const ttlSec = ttlOf(val);
     l1Set(key, val, ttlSec);
     if (c) {
       const put = c

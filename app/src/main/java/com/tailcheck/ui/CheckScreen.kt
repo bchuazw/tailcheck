@@ -35,7 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -55,8 +55,8 @@ fun CheckScreen(onOpen: (String) -> Unit, onScan: () -> Unit, onAbout: () -> Uni
     val store = TailcheckApp.instance.store
     val scope = rememberCoroutineScope()
     val recents by store.recents.collectAsState(initial = emptyList())
-    var input by remember { mutableStateOf("") }
-    var hint by remember { mutableStateOf<String?>(null) }
+    var input by rememberSaveable { mutableStateOf("") }
+    var hint by rememberSaveable { mutableStateOf<String?>(null) }
 
     fun submit(text: String) {
         val m = Extract.mint(text)

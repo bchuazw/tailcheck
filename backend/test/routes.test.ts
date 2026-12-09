@@ -1,7 +1,9 @@
+import { generateKeyPairSync, sign as edSign } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { getAddressDecoder, getBase64Encoder, getCompiledTransactionMessageDecoder, getTransactionDecoder } from '@solana/kit';
 import { clearCache } from '../src/cache';
 import { handle } from '../src/index';
+import { SIWS_DOMAIN } from '../src/routes/siws';
 import { beforeEach, describe, expect, it } from './expect';
 
 const fx = (name: string) => JSON.parse(readFileSync(new URL(`./fixtures/${name}.json`, import.meta.url), 'utf8'));
@@ -45,6 +47,8 @@ function tokenAccount(owner: string, mint: string, amount: string, decimals: num
 let CHAIN: Record<string, unknown> = {};
 let cgCalls: string[] = [];
 let cgFail = false;
+/** Fail (HTTP 500) only CoinGecko calls whose URL contains this string. */
+let cgFailMatch: string | null = null;
 
 function resetChain() {
   CHAIN = {
@@ -90,7 +94,7 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const headers = new Headers(init?.headers);
     if (headers.get('x-cg-pro-api-key') !== SECRET) return okJson({ error: 'no key' }, 401);
     cgCalls.push(url);
-    if (cgFail) return okJson({ status: { error_message: `internal detail ${SECRET}` } }, 500);
+    if (cgFail || (cgFailMatch && url.includes(cgFailMatch))) return okJson({ status: { error_message: `internal detail ${SECRET}` } }, 500);
     const u = new URL(url);
     const p = u.pathname.replace('/api/v3', '');
     if (p === `/onchain/networks/solana/tokens/${BONK}`) return okJson(fx('bonk_token'));
@@ -137,6 +141,7 @@ beforeEach(() => {
   clearCache();
   cgCalls = [];
   cgFail = false;
+  cgFailMatch = null;
   resetChain();
 });
 
@@ -353,5 +358,128 @@ describe('rate limiter Durable Object', () => {
     for (let i = 0; i < 121; i++) last = await rl.fetch();
     expect(last!.status).toBe(429);
     expect(Number(last!.headers.get('retry-after'))).toBeGreaterThan(0);
+  });
+});
+
+describe('fail-closed burn safety', () => {
+  it('wallet: a failed price lookup never marks balances as dust', async () => {
+    cgFailMatch = '/simple/';
+    const r = await call('GET', `/v1/wallet/${OWNER}?fresh=1`);
+    expect(r.status).toBe(200);
+    expect(r.body.tokens.map((t: any) => t.account)).toContain(DUST);
+    expect(r.body.dustAccounts).toEqual([]);
+    expect(r.body.reclaimableSol).toBe(r.body.reclaimableEmptySol);
+  });
+  it('wallet: "no price" from a successful lookup is still a dust candidate', async () => {
+    const r = await call('GET', `/v1/wallet/${OWNER}?fresh=1`);
+    expect(r.body.dustAccounts.map((a: any) => a.account)).toEqual([DUST]);
+  });
+  it('reclaim: burning is refused with 503 when prices are unavailable, closing still works', async () => {
+    cgFailMatch = '/simple/';
+    const burn = await call('POST', '/v1/reclaim/build', { owner: OWNER, close: [EMPTY], burnAndClose: [DUST] });
+    expect(burn.status).toBe(503);
+    expect(burn.body).toMatchObject({ error: 'prices_unavailable' });
+    const close = await call('POST', '/v1/reclaim/build', { owner: OWNER, close: [EMPTY, T22_EMPTY] });
+    expect(close.status).toBe(200);
+    expect(close.body.count).toBe(2);
+  });
+});
+
+describe('partial token data', () => {
+  it('a failed /info call adds DATA_PARTIAL, never reads "Lower risk" and is not shared as the full verdict', async () => {
+    cgFailMatch = `/tokens/${BONK}/info`;
+    const r = await call('GET', `/v1/token/${BONK}`);
+    expect(r.status).toBe(200);
+    const v = r.body.verdict;
+    expect(v.level).toBe('caution');
+    expect(v.headline).toMatch(/^Caution/);
+    expect(v.reasons.find((x: any) => x.code === 'DATA_PARTIAL')).toMatchObject({ severity: 'warn', title: 'Some checks unavailable' });
+    expect(r.body.holders).toBeNull();
+    // Not stored as the shared full verdict: watch still reports a lite level.
+    const w = await call('GET', `/v1/watch?mints=${BONK}`);
+    expect(w.body.tokens[BONK].levelSource).toBe('lite');
+  });
+  it('complete data has no DATA_PARTIAL; a partial verdict only raises "low"', async () => {
+    const { withPartialData } = await import('../src/routes/token');
+    const v = withPartialData({ level: 'high', riskScore: 70, headline: 'High risk: 2 red flags', reasons: [] });
+    expect(v.level).toBe('high');
+    const r = await call('GET', `/v1/token/${BONK}`);
+    expect(r.body.verdict.reasons.some((x: any) => x.code === 'DATA_PARTIAL')).toBe(false);
+  });
+});
+
+describe('levelSource on watch and radar', () => {
+  it('watch always reports the full-check level, matching the token page', async () => {
+    const before = await call('GET', `/v1/watch?mints=${BONK},${STRANGER}`);
+    expect(before.body.tokens[BONK].levelSource).toBe('full');
+    const full = await call('GET', `/v1/token/${BONK}`);
+    expect((await call('GET', `/v1/watch?mints=${BONK}`)).body.tokens[BONK]).toMatchObject({ level: full.body.verdict.level, levelSource: 'full' });
+    clearCache(); // drop every cache, then seed only the 6-hour level copy
+    const { store } = await import('../src/cache');
+    const { levelKey } = await import('../src/routes/token');
+    store(levelKey(BONK), { level: 'caution', headline: 'Caution: test' }, 3600);
+    const after = await call('GET', `/v1/watch?mints=${BONK}`);
+    expect(after.body.tokens[BONK]).toMatchObject({ level: 'caution', levelSource: 'full' });
+    expect(full.body.verdict.level).toBe('low');
+  });
+  it('radar rows carry levelSource', async () => {
+    const r = await call('GET', '/v1/radar?kind=new');
+    for (const p of r.body.pools) expect(['full', 'lite']).toContain(p.levelSource);
+  });
+});
+
+describe('reclaim partial success', () => {
+  it('builds the valid accounts and lists the rest in skipped', async () => {
+    const r = await call('POST', '/v1/reclaim/build', { owner: OWNER, close: [EMPTY, FOREIGN, DUST], burnAndClose: [BIG] });
+    expect(r.status).toBe(200);
+    expect(r.body.count).toBe(1);
+    expect(r.body.closed).toBe(1);
+    expect(r.body.transactions.length).toBe(1);
+    expect(r.body.skipped.length).toBe(3);
+    expect(r.body.skipped).toEqual(
+      expect.arrayContaining([
+        { account: FOREIGN, reason: 'not owned by this wallet' },
+        { account: DUST, reason: /still holds tokens/ },
+        { account: BIG, reason: /worth about/ },
+      ]),
+    );
+  });
+  it('a fully valid request returns an empty skipped list', async () => {
+    const r = await call('POST', '/v1/reclaim/build', { owner: OWNER, close: [EMPTY], burnAndClose: [DUST] });
+    expect(r.body.skipped).toEqual([]);
+    expect(r.body.burned).toBe(1);
+  });
+});
+
+describe('POST /v1/siws/verify', () => {
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+  const raw = publicKey.export({ format: 'der', type: 'spki' }).subarray(-32);
+  const addr = getAddressDecoder().decode(new Uint8Array(raw));
+  const msg = (domain = SIWS_DOMAIN, who = addr) =>
+    Buffer.from(`${domain} wants you to sign in with your Solana account:\n${who}\n\nSign in to Tailcheck\n\nIssued At: 2026-12-09T00:00:00Z`);
+  const signed = (m: Buffer) => ({ address: addr, signedMessage: m.toString('base64'), signature: edSign(null, m, privateKey).toString('base64') });
+
+  it('verifies a valid signature and checks the SGT', async () => {
+    const r = await call('POST', '/v1/siws/verify', signed(msg()));
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ verified: true, seekerGenesis: false });
+  });
+  it('rejects a bad signature, a wrong domain and someone else’s address', async () => {
+    const good = signed(msg());
+    const bad = await call('POST', '/v1/siws/verify', { ...good, signature: Buffer.alloc(64, 7).toString('base64') });
+    expect(bad.body).toMatchObject({ verified: false, seekerGenesis: false, reason: 'bad_signature' });
+    const tampered = await call('POST', '/v1/siws/verify', { ...good, signedMessage: msg('evil.example').toString('base64') });
+    expect(tampered.body).toMatchObject({ verified: false, reason: 'bad_signature' });
+    const domain = await call('POST', '/v1/siws/verify', signed(msg('evil.example')));
+    expect(domain.body).toMatchObject({ verified: false, reason: 'domain_not_in_message' });
+    const other = await call('POST', '/v1/siws/verify', signed(msg(SIWS_DOMAIN, OWNER)));
+    expect(other.body).toMatchObject({ verified: false, reason: 'address_not_in_message' });
+    const wrongKey = await call('POST', '/v1/siws/verify', { ...good, address: OWNER });
+    expect(wrongKey.body).toMatchObject({ verified: false });
+  });
+  it('validates the body', async () => {
+    expect((await call('POST', '/v1/siws/verify', { address: 'nope', signedMessage: 'aGk=', signature: 'aGk=' })).body).toMatchObject({ error: 'invalid_address' });
+    expect((await call('POST', '/v1/siws/verify', { address: addr })).body).toMatchObject({ error: 'invalid_body' });
+    expect((await call('GET', '/v1/siws/verify')).status).toBe(405);
   });
 });

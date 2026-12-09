@@ -17,6 +17,12 @@ val RiskCaution = Color(0xFFFBBF24)
 val RiskHigh = Color(0xFFF87171)
 val RiskUnknown = Color(0xFF94A3B8)
 
+/** Darker risk colors that stay readable on the light theme's white surfaces. */
+val RiskLowLight = Color(0xFF047857)
+val RiskCautionLight = Color(0xFFB45309)
+val RiskHighLight = Color(0xFFB91C1C)
+val RiskUnknownLight = Color(0xFF64748B)
+
 val LightBg = Color(0xFFF6F8FA)
 val LightPanel = Color(0xFFFFFFFF)
 val LightLine = Color(0xFFE2E8F0)

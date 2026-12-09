@@ -16,8 +16,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.CleaningServices
@@ -58,6 +61,7 @@ import com.tailcheck.ui.CheckScreen
 import com.tailcheck.ui.RadarScreen
 import com.tailcheck.ui.ScanScreen
 import com.tailcheck.ui.TokenScreen
+import com.tailcheck.ui.WalletLookupRequest
 import com.tailcheck.ui.WalletScreen
 import com.tailcheck.ui.WatchScreen
 import com.tailcheck.ui.theme.TailcheckTheme
@@ -67,17 +71,25 @@ class MainActivity : ComponentActivity() {
     /** A token or tab requested by a share, a notification, the widget or a deep link. */
     private val pending = mutableStateOf<String?>(null)
 
+    /** A "paste" link or shortcut is waiting: Android 10+ only lets a focused app read the clipboard. */
+    private var pendingPaste = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        handle(intent)
+        // On recreation (rotation, process restore) the launch intent was already handled.
+        if (savedInstanceState == null) handle(intent)
         val app = application as TailcheckApp
         setContent {
             TailcheckTheme {
-                val onboarded by app.store.onboarded.collectAsState(initial = true)
+                // null until DataStore answers, so neither screen flashes and no pending link is used up early.
+                val onboarded by app.store.onboarded.collectAsState(initial = null)
                 val scope = rememberCoroutineScope()
-                if (!onboarded) Onboarding { scope.launch { app.store.setOnboarded() } }
-                else AppRoot(pending.value) { pending.value = null }
+                when (onboarded) {
+                    null -> Unit
+                    false -> Onboarding { scope.launch { app.store.setOnboarded() } }
+                    true -> AppRoot(pending.value) { pending.value = null }
+                }
                 SeekerConnectDialogs(app.wallet.dialogs)
             }
         }
@@ -85,7 +97,19 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         handle(intent)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && pendingPaste) resolvePaste()
+    }
+
+    private fun resolvePaste() {
+        pendingPaste = false
+        val clip = getSystemService(android.content.ClipboardManager::class.java)?.primaryClip
+        pending.value = Extract.mint(clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString())?.let { "token/$it" } ?: "check"
     }
 
     private fun handle(intent: Intent?) {
@@ -99,11 +123,12 @@ class MainActivity : ComponentActivity() {
                     "watch" -> "watch"
                     "radar" -> "radar"
                     "check" -> "check"
-                    "wallet" -> "wallet"
+                    "wallet" -> uri.lastPathSegment?.takeIf { Extract.isAddress(it) }?.let { "wallet/$it" } ?: "wallet"
                     "scan" -> "scan"
                     "paste" -> {
-                        val clip = getSystemService(android.content.ClipboardManager::class.java)?.primaryClip
-                        Extract.mint(clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString())?.let { "token/$it" } ?: "check"
+                        pendingPaste = true
+                        if (hasWindowFocus()) resolvePaste()
+                        return
                     }
                     else -> Extract.mint(uri.toString())?.let { "token/$it" }
                 }
@@ -130,8 +155,14 @@ private fun AppRoot(pending: String?, consumed: () -> Unit) {
     val nav = rememberNavController()
     LaunchedEffect(pending) {
         if (pending != null) {
-            if (pending.startsWith("token/") || pending == "scan") nav.navigate(pending) { launchSingleTop = true }
-            else nav.navigate(pending) { popUpTo("check"); launchSingleTop = true }
+            when {
+                pending.startsWith("token/") || pending == "scan" -> nav.navigate(pending) { launchSingleTop = true }
+                pending.startsWith("wallet/") -> {
+                    WalletLookupRequest.address.value = pending.removePrefix("wallet/")
+                    nav.navigate("wallet") { popUpTo("check"); launchSingleTop = true }
+                }
+                else -> nav.navigate(pending) { popUpTo("check"); launchSingleTop = true }
+            }
             consumed()
         }
     }
@@ -164,7 +195,12 @@ private fun AppRoot(pending: String?, consumed: () -> Unit) {
                     ScanScreen(onFound = { m -> nav.navigate("token/$m") { popUpTo("scan") { inclusive = true } } }, onBack = { nav.popBackStack() })
                 }
                 composable("token/{mint}") { e ->
-                    TokenScreen(e.arguments?.getString("mint").orEmpty(), onBack = { if (!nav.popBackStack()) go(nav, "check") }, onAbout = { nav.navigate("about") })
+                    TokenScreen(
+                        e.arguments?.getString("mint").orEmpty(),
+                        onBack = { if (!nav.popBackStack()) go(nav, "check") },
+                        onAbout = { nav.navigate("about") },
+                        onLookupWallet = { a -> WalletLookupRequest.address.value = a; go(nav, "wallet") },
+                    )
                 }
             }
         }
@@ -179,10 +215,9 @@ private fun go(nav: NavHostController, route: String) = nav.navigate(route) {
 
 @Composable
 private fun Onboarding(onDone: () -> Unit) {
-    Column(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(24.dp),
-        verticalArrangement = Arrangement.Center,
-    ) {
+    // Centered when it fits; scrolls with large font sizes or small screens.
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding(), contentAlignment = Alignment.Center) {
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp)) {
         Box(Modifier.size(56.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
             Icon(Icons.Filled.Shield, null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(32.dp))
         }
@@ -200,6 +235,7 @@ private fun Onboarding(onDone: () -> Unit) {
         }
         Spacer(Modifier.height(10.dp))
         Caption("Market data by CoinGecko. Tailcheck gives information, not financial advice.", Modifier.fillMaxWidth())
+    }
     }
 }
 
