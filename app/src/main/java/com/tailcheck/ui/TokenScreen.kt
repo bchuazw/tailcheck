@@ -79,7 +79,7 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TokenScreen(mint: String, onBack: () -> Unit) {
+fun TokenScreen(mint: String, onBack: () -> Unit, onAbout: () -> Unit = {}) {
     val ctx = LocalContext.current
     val store = TailcheckApp.instance.store
     val scope = rememberCoroutineScope()
@@ -129,6 +129,7 @@ fun TokenScreen(mint: String, onBack: () -> Unit) {
                 error != null && r == null -> ErrorBox(error!!, onRetry = { reloadKey++ })
                 r != null -> TokenBody(
                     r = r,
+                    onAbout = onAbout,
                     watching = watching,
                     onToggleWatch = {
                         scope.launch {
@@ -143,9 +144,24 @@ fun TokenScreen(mint: String, onBack: () -> Unit) {
 }
 
 @Composable
-private fun TokenBody(r: TokenReport, watching: Boolean, onToggleWatch: () -> Unit) {
+private fun TokenBody(r: TokenReport, watching: Boolean, onToggleWatch: () -> Unit, onAbout: () -> Unit) {
     val ctx = LocalContext.current
     val uri = LocalUriHandler.current
+    var confirmTrade by remember { mutableStateOf(false) }
+    val openTrade = { runCatching { uri.openUri("https://jup.ag/swap/SOL-${r.mint}") } }
+    if (confirmTrade) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirmTrade = false },
+            icon = { Icon(Icons.Filled.Warning, null, tint = RiskHigh) },
+            title = { Text("This token is high risk") },
+            text = {
+                Text(r.verdict.reasons.filter { it.severity == "bad" }.joinToString("\n") { "• " + it.title } +
+                    "\n\nIf you trade it anyway, only use money you can afford to lose.")
+            },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { confirmTrade = false; openTrade() }) { Text("Continue to Jupiter") } },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { confirmTrade = false }) { Text("Don't trade") } },
+        )
+    }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -171,7 +187,7 @@ private fun TokenBody(r: TokenReport, watching: Boolean, onToggleWatch: () -> Un
             }
         }
 
-        VerdictCard(r)
+        VerdictCard(r, onAbout)
 
         val pts = r.chart?.points?.mapNotNull { it.getOrNull(1) }.orEmpty()
         if (pts.size >= 2) {
@@ -193,7 +209,7 @@ private fun TokenBody(r: TokenReport, watching: Boolean, onToggleWatch: () -> Un
                 Spacer(Modifier.width(6.dp))
                 Text(if (watching) "Watching" else "Watch & alert")
             }
-            OutlinedButton(onClick = { runCatching { uri.openUri("https://jup.ag/swap/SOL-${r.mint}") } }, modifier = Modifier.weight(1f)) {
+            OutlinedButton(onClick = { if (r.verdict.level == "high") confirmTrade = true else openTrade() }, modifier = Modifier.weight(1f)) {
                 Icon(Icons.Filled.SwapHoriz, null, Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
                 Text("Trade")
@@ -274,7 +290,7 @@ private fun TokenBody(r: TokenReport, watching: Boolean, onToggleWatch: () -> Un
 }
 
 @Composable
-fun VerdictCard(r: TokenReport) {
+fun VerdictCard(r: TokenReport, onAbout: (() -> Unit)? = null) {
     val c = riskColor(r.verdict.level)
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(c.copy(alpha = 0.12f)).padding(16.dp)
@@ -300,6 +316,11 @@ fun VerdictCard(r: TokenReport) {
         val reasons = r.verdict.reasons.sortedBy { order[it.severity] ?: 3 }
         if (reasons.isNotEmpty()) Spacer(Modifier.height(12.dp))
         reasons.forEach { ReasonRow(it) }
+        if (onAbout != null) {
+            androidx.compose.material3.TextButton(onClick = onAbout, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
+                Text("How is this decided?", color = c, style = MaterialTheme.typography.labelLarge)
+            }
+        }
     }
 }
 

@@ -19,6 +19,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
@@ -49,7 +50,7 @@ import com.tailcheck.data.RecentCheck
 import kotlinx.coroutines.launch
 
 @Composable
-fun CheckScreen(onOpen: (String) -> Unit, onScan: () -> Unit) {
+fun CheckScreen(onOpen: (String) -> Unit, onScan: () -> Unit, onAbout: () -> Unit = {}) {
     val ctx = LocalContext.current
     val store = TailcheckApp.instance.store
     val scope = rememberCoroutineScope()
@@ -66,7 +67,10 @@ fun CheckScreen(onOpen: (String) -> Unit, onScan: () -> Unit) {
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             Spacer(Modifier.height(8.dp))
-            Text("Check before you buy", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Check before you buy", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                IconButton(onClick = onAbout) { Icon(Icons.Filled.Info, "How Tailcheck decides") }
+            }
             Spacer(Modifier.height(4.dp))
             Caption("Scan a token's QR code, paste its address or a link, or share a link to Tailcheck from any app. You get a plain-language risk verdict in seconds.")
             Spacer(Modifier.height(14.dp))

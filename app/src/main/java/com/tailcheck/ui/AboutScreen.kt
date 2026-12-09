@@ -1,0 +1,118 @@
+package com.tailcheck.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.tailcheck.BuildConfig
+
+private data class Rule(val severity: String, val title: String, val detail: String)
+
+private val RULES = listOf(
+    Rule("bad", "You may not be able to sell", "CoinGecko's honeypot check flags the token. Always high risk."),
+    Rule("bad", "Creator can print or freeze tokens", "Live mint or freeze authority. For established projects (listed, verified, long history) this is explained as a note instead."),
+    Rule("bad", "Almost no liquidity", "Under \$5,000 to trade against. Under \$50,000 is a warning."),
+    Rule("bad", "Brand-new token", "Trading started under 6 hours ago. Under 3 days is a warning."),
+    Rule("warn", "Fresh launchpad token", "A pump.fun-style launch in its first week. Most lose most of their value within days."),
+    Rule("bad", "A few wallets own almost everything", "Top 10 wallets hold 80% or more. 50% or more is a warning."),
+    Rule("bad", "Creator holds a large stake", "The creator's wallet holds 20% or more. 5% or more is a warning."),
+    Rule("bad", "Price crashed or spiked", "Down 50% or up 1,000% in 24 hours. Down 30% or up 200% is a warning."),
+    Rule("warn", "Selling pressure, few holders, holders leaving, no trading", "Each is a warning sign with its own threshold."),
+    Rule("good", "Good signs", "Deep liquidity, a long trading history, wide ownership, a high CoinGecko trust score and a CoinGecko listing lower the score."),
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AboutScreen(onBack: () -> Unit) {
+    val uri = LocalUriHandler.current
+    Scaffold(
+        contentWindowInsets = WindowInsets(0),
+        topBar = {
+            TopAppBar(
+                windowInsets = WindowInsets(0),
+                title = { Text("How Tailcheck decides") },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+            )
+        },
+    ) { pad ->
+        Column(
+            Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            SectionCard {
+                Text("The verdict", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(6.dp))
+                Caption("Every check reads live CoinGecko on-chain data and runs the same transparent rules. Each red flag or warning adds to a risk score from 0 to 100; good signs lower it.")
+                Spacer(Modifier.height(10.dp))
+                LevelRow("high", "High risk", "Two or more red flags, a failed honeypot check, or a score of 60+.")
+                LevelRow("caution", "Caution", "One red flag, three or more warnings, or a score of 25+.")
+                LevelRow("low", "Lower risk", "No red flags found. Never \"safe\": data can't see everything.")
+                LevelRow("unknown", "Not enough data", "No trading pool yet, so there is nothing to judge.")
+            }
+            SectionCard {
+                Text("What it checks", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(6.dp))
+                RULES.forEach { r ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                        RiskDot(when (r.severity) { "bad" -> "high"; "warn" -> "caution"; else -> "low" }, 10.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Column {
+                            Text(r.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                            Caption(r.detail)
+                        }
+                    }
+                }
+                Caption("Revoked authorities show as good news but don't lower the score: every pump.fun token has them, so they aren't evidence of safety.")
+            }
+            SectionCard {
+                Text("Data and privacy", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(6.dp))
+                Caption("Market, pool, holder and security data: CoinGecko API (on-chain endpoints). Balances and token accounts: Solana RPC. Tailcheck calls them through its own server, so no API key lives on your phone.")
+                Spacer(Modifier.height(6.dp))
+                Caption("No accounts and no tracking. Your watchlist and settings stay on this phone. Wallet actions only happen after you approve them in your wallet app.")
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(onClick = { runCatching { uri.openUri("https://github.com/bchuazw/tailcheck") } }, modifier = Modifier.weight(1f)) { Text("Source code") }
+                OutlinedButton(onClick = { runCatching { uri.openUri("https://github.com/bchuazw/tailcheck/blob/main/PRIVACY.md") } }, modifier = Modifier.weight(1f)) { Text("Privacy") }
+            }
+            Caption("Tailcheck ${BuildConfig.VERSION_NAME}. Information, not financial advice.", Modifier.fillMaxWidth())
+            AttributionLine(null)
+        }
+    }
+}
+
+@Composable
+private fun LevelRow(level: String, label: String, rule: String) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.Top) {
+        RiskPill(level, Modifier.width(140.dp))
+        Spacer(Modifier.width(10.dp))
+        Caption(rule, Modifier.weight(1f))
+    }
+}

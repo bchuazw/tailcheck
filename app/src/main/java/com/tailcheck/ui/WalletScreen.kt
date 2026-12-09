@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CleaningServices
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Logout
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Verified
@@ -89,7 +90,8 @@ fun WalletScreen(onOpen: (String) -> Unit) {
     var result by remember { mutableStateOf<Pair<String, List<String>>?>(null) }
     var lookup by remember { mutableStateOf<String?>(null) }
     var lookupInput by remember { mutableStateOf("") }
-    val shown = address ?: lookup
+    val shown = lookup ?: address
+    val viewingOther = lookup != null && lookup != address
 
     LaunchedEffect(cluster) { app.wallet.useCluster(cluster); app.wallet.restore() }
     LaunchedEffect(shown, cluster, reload) {
@@ -109,7 +111,8 @@ fun WalletScreen(onOpen: (String) -> Unit) {
                 }
                 if (shown != null) {
                     IconButton(onClick = { reload++ }) { Icon(Icons.Filled.Refresh, "Refresh") }
-                    IconButton(onClick = { lookup = null; scope.launch { app.wallet.disconnect() } }) { Icon(Icons.Filled.Logout, "Disconnect") }
+                    if (viewingOther) IconButton(onClick = { lookup = null; lookupInput = "" }) { Icon(Icons.Filled.Close, "Close this wallet") }
+                    else IconButton(onClick = { scope.launch { app.wallet.disconnect() } }) { Icon(Icons.Filled.Logout, "Disconnect wallet") }
                 }
             }
             Spacer(Modifier.height(10.dp))
@@ -160,10 +163,10 @@ fun WalletScreen(onOpen: (String) -> Unit) {
                 SectionCard {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text((if (address == null) "Viewing " else "") + Extract.short(shown!!), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text((if (viewingOther) "Viewing " else "Your wallet ") + Extract.short(shown!!) + (if (viewingOther) " · read-only" else ""), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(Fmt.usd(r?.totalUsd), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                             Caption("${Fmt.sol(r?.sol)} · ${r?.tokens?.size ?: 0} tokens")
-                            if (address != null && verified) Text("✓ Ownership verified by signature", color = Mint, style = MaterialTheme.typography.labelMedium)
+                            if (!viewingOther && verified) Text("✓ Ownership verified by signature", color = Mint, style = MaterialTheme.typography.labelMedium)
                         }
                         if (r?.seekerGenesis == true) {
                             Row(
@@ -184,15 +187,27 @@ fun WalletScreen(onOpen: (String) -> Unit) {
                             StatTile("Caution", "${by["caution"] ?: 0}", Modifier.weight(1f), valueColor = RiskCaution)
                             StatTile("High risk", "${by["high"] ?: 0}", Modifier.weight(1f), valueColor = RiskHigh)
                         }
+                        val tokenValue = r.tokens.sumOf { it.valueUsd ?: 0.0 }
+                        val riskyValue = r.tokens.filter { it.level == "high" || it.level == "caution" }.sumOf { it.valueUsd ?: 0.0 }
+                        if (tokenValue > 0) {
+                            val pct = riskyValue / tokenValue * 100
+                            Spacer(Modifier.height(10.dp))
+                            Text(
+                                if (pct < 1) "Almost none of the token value is in risky tokens."
+                                else "${"%.0f".format(pct)}% of the token value (${Fmt.usd(riskyValue)}) is in caution or high-risk tokens.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (pct >= 50) RiskHigh else if (pct >= 10) RiskCaution else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
             }
             when {
                 error != null && r == null -> item { ErrorBox(error!!, onRetry = { reload++ }) }
-                r == null -> item { Loading("Reading your wallet…", Modifier.height(200.dp)) }
+                r == null -> item { Loading(if (viewingOther) "Reading this wallet…" else "Reading your wallet…", Modifier.height(200.dp)) }
                 else -> {
                     val reclaimable = r.emptyAccounts.size + r.dustAccounts.size
-                    if (reclaimable > 0 && address != null && address == r.owner) item {
+                    if (reclaimable > 0 && !viewingOther && address != null && address == r.owner) item {
                         SectionCard(Modifier.clickable { showCleanup = true }) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Filled.CleaningServices, null, tint = MaterialTheme.colorScheme.primary)
@@ -228,7 +243,13 @@ fun WalletScreen(onOpen: (String) -> Unit) {
                         }
                     }
                     item { SectionTitle("Holdings") }
-                    if (r.tokens.isEmpty()) item { Caption("No tokens with a balance in this wallet${if (cluster == "devnet") " on devnet" else ""}.") }
+                    if (r.tokens.isEmpty()) item {
+                        SectionCard {
+                            Text("No tokens here yet", fontWeight = FontWeight.SemiBold)
+                            Caption(if (cluster == "devnet") "This wallet holds no tokens on devnet. Switch to Mainnet to see real holdings."
+                                else "This wallet holds no tokens on mainnet. Check a token from the Check tab, or look up another wallet below.")
+                        }
+                    }
                     items(r.tokens.sortedByDescending { it.valueUsd ?: 0.0 }, key = { it.account }) { t ->
                         SectionCard(Modifier.clickable { if (cluster == "mainnet") onOpen(t.mint) }) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -243,6 +264,20 @@ fun WalletScreen(onOpen: (String) -> Unit) {
                                     RiskPill(t.level)
                                 }
                             }
+                        }
+                    }
+                    if (!viewingOther) item {
+                        SectionCard {
+                            Text("Look up another wallet", fontWeight = FontWeight.SemiBold)
+                            Spacer(Modifier.height(8.dp))
+                            OutlinedTextField(
+                                value = lookupInput, onValueChange = { lookupInput = it }, singleLine = true,
+                                modifier = Modifier.fillMaxWidth(), placeholder = { Text("Wallet address") },
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                keyboardActions = KeyboardActions(onSearch = {
+                                    Extract.mint(lookupInput)?.let { lookup = it } ?: toast(ctx, "That isn't a Solana address.")
+                                }),
+                            )
                         }
                     }
                     item { AttributionLine(r.attribution) }

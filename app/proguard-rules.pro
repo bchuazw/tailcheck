@@ -34,3 +34,9 @@
 -keep class androidx.work.impl.WorkDatabase_Impl { *; }
 # Glance widget receiver and ML Kit are referenced from the manifest / reflectively
 -keep class com.tailcheck.widget.** { *; }
+# ML Kit barcode scanning registers its components reflectively
+-keep class com.google.mlkit.** { *; }
+-keep class com.google.android.gms.internal.mlkit_vision_barcode.** { *; }
+-keep class com.google.android.gms.internal.mlkit_vision_common.** { *; }
+-keep class com.google.firebase.components.** { *; }
+-dontwarn com.google.mlkit.**

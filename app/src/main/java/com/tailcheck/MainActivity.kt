@@ -52,6 +52,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.solanamobile.seekerconnect.compose.SeekerConnectDialogs
 import com.tailcheck.data.Extract
+import com.tailcheck.ui.AboutScreen
 import com.tailcheck.ui.Caption
 import com.tailcheck.ui.CheckScreen
 import com.tailcheck.ui.RadarScreen
@@ -154,7 +155,8 @@ private fun AppRoot(pending: String?, consumed: () -> Unit) {
         Box(Modifier.padding(pad)) {
             val open: (String) -> Unit = { m -> nav.navigate("token/$m") }
             NavHost(nav, startDestination = "check") {
-                composable("check") { CheckScreen(onOpen = open, onScan = { nav.navigate("scan") }) }
+                composable("check") { CheckScreen(onOpen = open, onScan = { nav.navigate("scan") }, onAbout = { nav.navigate("about") }) }
+                composable("about") { AboutScreen(onBack = { nav.popBackStack() }) }
                 composable("radar") { RadarScreen(onOpen = open) }
                 composable("watch") { WatchScreen(onOpen = open) }
                 composable("wallet") { WalletScreen(onOpen = open) }
@@ -162,7 +164,7 @@ private fun AppRoot(pending: String?, consumed: () -> Unit) {
                     ScanScreen(onFound = { m -> nav.navigate("token/$m") { popUpTo("scan") { inclusive = true } } }, onBack = { nav.popBackStack() })
                 }
                 composable("token/{mint}") { e ->
-                    TokenScreen(e.arguments?.getString("mint").orEmpty(), onBack = { if (!nav.popBackStack()) go(nav, "check") })
+                    TokenScreen(e.arguments?.getString("mint").orEmpty(), onBack = { if (!nav.popBackStack()) go(nav, "check") }, onAbout = { nav.navigate("about") })
                 }
             }
         }
