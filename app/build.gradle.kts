@@ -20,6 +20,9 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         val apiBase = (project.findProperty("tailcheck.apiBase") as String?) ?: "https://tailcheck-api.example.workers.dev"
         buildConfigField("String", "API_BASE", "\"$apiBase\"")
+        // Public site: wallet sign-in identity (serves /.well-known/assetlinks.json and /icon.png) and About's "Website".
+        val siteUrl = (project.findProperty("tailcheck.siteUrl") as String?) ?: "https://tailcheck.pages.dev"
+        buildConfigField("String", "SITE_URL", "\"$siteUrl\"")
     }
 
     val releaseProps = Properties().apply {

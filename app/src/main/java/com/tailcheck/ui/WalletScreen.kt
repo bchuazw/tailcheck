@@ -179,7 +179,7 @@ fun WalletScreen(onOpen: (String) -> Unit) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Wallet", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-                        Caption("See what's risky in your wallet and get back small SOL deposits held by empty or worthless tokens.")
+                        Caption("See what's risky in your wallet, and get back the few cents of your own SOL that empty token accounts hold as deposits.")
                     }
                     if (shown != null) {
                         IconButton(onClick = { refreshNow() }) { Icon(Icons.Filled.Refresh, "Refresh") }
@@ -208,7 +208,7 @@ fun WalletScreen(onOpen: (String) -> Unit) {
                         Text("Connect your wallet", fontWeight = FontWeight.SemiBold)
                         Caption("Tailcheck only reads your public address. Nothing moves unless you approve it in your wallet.")
                         Spacer(Modifier.height(4.dp))
-                        Caption("Most wallets keep small SOL deposits (about 0.002 SOL each) for tokens they no longer hold. Tailcheck can get them back.")
+                        Caption("Close empty token accounts and get back the few cents of your own SOL they hold as deposits.")
                         ConnectExplainer()
                         Spacer(Modifier.height(8.dp))
                         val onConnect = {
@@ -366,7 +366,7 @@ fun WalletScreen(onOpen: (String) -> Unit) {
                                     Spacer(Modifier.width(12.dp))
                                     Column(Modifier.weight(1f)) {
                                         Text("${risky.size} high-risk ${if (risky.size == 1) "token" else "tokens"} in ${if (address == null) "this" else "your"} wallet", fontWeight = FontWeight.SemiBold)
-                                        Caption("Watch them to get alerts if liquidity is pulled or minting turns back on.")
+                                        Caption("Watch them to get alerts if liquidity is pulled or printing new tokens turns back on.")
                                     }
                                     OutlinedButton(onClick = {
                                         scope.launch {

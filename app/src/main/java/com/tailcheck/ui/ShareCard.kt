@@ -16,6 +16,7 @@ import androidx.core.content.FileProvider
 import com.tailcheck.data.Extract
 import com.tailcheck.data.TokenReport
 import com.tailcheck.data.isYoungLowRisk
+import com.tailcheck.data.tradingHours
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -96,7 +97,7 @@ object ShareCard {
         c.drawText(sym + Fmt.usd(r.priceUsd) + "  ·  " + Fmt.pct(r.change24hPct) + " 24h", 60f, 278f, mid)
 
         c.drawText(riskLabel(r.verdict.level, r.isYoungLowRisk()).uppercase(), 110f, 410f, lvl)
-        if (r.verdict.level != "unknown") c.drawText("Risk ${r.verdict.riskScore}/100", 110f, 470f, mid)
+        if (r.verdict.level != "unknown") c.drawText(riskScaleLine(r.verdict.riskScore, r.verdict.level), 110f, 470f, mid)
         var y = 520f
         val detail = shareDetail(r)?.replaceFirstChar { it.uppercaseChar() } ?: r.verdict.headline
         y = drawWrapped(c, detail, body.apply { typeface = Typeface.DEFAULT_BOLD }, 110f, y, w - 220) + 24f
@@ -107,10 +108,10 @@ object ShareCard {
             body.color = when (reason.severity) { "bad" -> riskColorDark("high").toArgb(); "good" -> riskColorDark("low").toArgb(); else -> riskColorDark("caution").toArgb() }
             c.drawText(mark, 110f, y + 40f, body)
             body.color = Color.rgb(241, 245, 249)
-            y = drawWrapped(c, fixPlurals(reason.title), body, 160f, y, w - 280) + 18f
+            y = drawWrapped(c, plainWords(fixPlurals(reason.title)), body, 160f, y, w - 280) + 18f
         }
 
-        c.drawText("Liquidity ${Fmt.value(r.liquidityUsd)}   ·   Holders ${Fmt.count(r.holders?.count)}   ·   Age ${Fmt.age(r.pool?.ageHours)}", 60f, 1200f, mid)
+        c.drawText("Liquidity ${Fmt.value(r.liquidityUsd)}   ·   Holders ${Fmt.count(r.holders?.count)}   ·   Age ${Fmt.age(r.tradingHours())}", 60f, 1200f, mid)
         c.drawText(Extract.short(r.mint) + "   ·   Powered by CoinGecko API   ·   Not advice", 60f, 1270f, mid)
         return bmp
     }

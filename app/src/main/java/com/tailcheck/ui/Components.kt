@@ -232,6 +232,12 @@ private val ONE_PLURAL = Regex("(?<![\\d.,])1 (wallet|buyer|seller|holder|red fl
 fun fixPlurals(text: String): String =
     ONE_PLURAL.replace(text) { "1 " + it.groupValues[1] }.replace("1 wallet hold ", "1 wallet holds ")
 
+private val TICKER = Regex("\\b([Tt])icker(s?)\\b")
+
+/** Server-written sentences without trading jargon: "copies its ticker" -> "copies its name". */
+fun plainWords(text: String): String =
+    TICKER.replace(text) { (if (it.groupValues[1] == "T") "Name" else "name") + it.groupValues[2] }
+
 /** Muted avatar backgrounds: distinct from each other but never read as a risk color. */
 private val AVATAR_COLORS = listOf(
     Color(0xFF4B5D7A), Color(0xFF6B5683), Color(0xFF3F6E78), Color(0xFF7A5E48),
@@ -361,7 +367,7 @@ fun StatTile(
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (hint != null) Text(hint, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
+            maxLines = 2, overflow = TextOverflow.Ellipsis)
         extra?.invoke()
     }
 }

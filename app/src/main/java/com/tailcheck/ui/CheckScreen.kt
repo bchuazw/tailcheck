@@ -6,6 +6,8 @@ import android.content.ComponentName
 import android.content.Context
 import android.graphics.drawable.Icon as TileIcon
 import android.os.Build
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
@@ -26,6 +28,9 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.School
@@ -56,6 +61,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -73,6 +79,7 @@ import com.tailcheck.data.RecentCheck
 import com.tailcheck.data.SearchResult
 import com.tailcheck.data.attempt
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 @Composable
@@ -93,6 +100,14 @@ fun CheckScreen(
     var input by rememberSaveable { mutableStateOf("") }
     var hint by rememberSaveable { mutableStateOf<String?>(null) }
     val keyboard = LocalSoftwareKeyboardController.current
+    // "3 rules to avoid scams": open the first time it's shown, then as the user last left it.
+    var rulesOpen by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(Unit) {
+        if (rulesOpen != null) return@LaunchedEffect
+        val saved = store.rulesOpen.first()
+        rulesOpen = saved ?: true
+        if (saved == null) store.setRulesOpen(false)
+    }
     // A "paste" shortcut or link found no address in the clipboard: say so here.
     val requested = CheckRequest.hint.value
     LaunchedEffect(requested) {
@@ -206,7 +221,7 @@ fun CheckScreen(
                         Caption("Searching Solana tokens for \"$query\"…")
                     }
                     searchError != null -> Caption(searchError!!)
-                    shown != null && shown.isEmpty() -> Caption("No Solana token found for \"$query\". Try the ticker, or paste its address.")
+                    shown != null && shown.isEmpty() -> Caption("No Solana token found for \"$query\". Try its short name (like BONK), or paste its address.")
                     shown != null -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         shown.forEach { res -> SearchRow(res, shown) { keyboard?.hide(); input = ""; onOpen(res.mint) } }
                         Caption("Search results: CoinGecko. Tap one to run the full check.", Modifier.padding(top = 2.dp))
@@ -217,6 +232,13 @@ fun CheckScreen(
                 Spacer(Modifier.height(8.dp))
                 FilledTonalButton(onClick = { submit(input) }, modifier = Modifier.fillMaxWidth()) {
                     Text(if (isQuery) "Check the top result" else "Check token")
+                }
+            }
+            rulesOpen?.let { open ->
+                Spacer(Modifier.height(10.dp))
+                ScamRulesCard(open) {
+                    rulesOpen = !open
+                    scope.launch { store.setRulesOpen(!open) }
                 }
             }
             Spacer(Modifier.height(10.dp))
@@ -261,11 +283,17 @@ private fun SearchRow(r: SearchResult, all: List<SearchResult>, onClick: () -> U
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 }
                 Spacer(Modifier.height(4.dp))
+                val other = differentFrom(r, all)
                 when {
                     r.copycat -> {
-                        // Name the real one's ticker as CoinGecko lists it.
+                        // Name the real one as CoinGecko spells it.
                         val real = all.firstOrNull { it.listed && !it.copycat && it.symbol.equals(r.symbol, ignoreCase = true) }?.symbol ?: r.symbol
                         TagChip("Copycat — not the listed $" + (real ?: "token"), riskColor("high"))
+                    }
+                    // A separate listed coin with a similar name (BONK2.0 next to BONK): neutral, not a copycat.
+                    other != null -> Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        TagChip("Different token from $$other", riskColor(null), Modifier.weight(1f, fill = false))
+                        TagChip("Listed on CoinGecko", riskColor("low"), Modifier.weight(1f, fill = false))
                     }
                     r.listed -> TagChip("Listed on CoinGecko", riskColor("low"))
                     else -> TagChip("Not listed on CoinGecko", riskColor(null))
@@ -280,7 +308,58 @@ private fun SearchRow(r: SearchResult, all: List<SearchResult>, onClick: () -> U
     }
 }
 
-const val NO_ADDRESS_IN_CLIPBOARD = "Your clipboard doesn't contain a Solana token address."
+/**
+ * The top listed result's symbol when [r] is a different listed coin whose symbol contains it
+ * (BONK2.0 next to BONK) or whose name does; null otherwise. Copycats get their own red chip.
+ */
+fun differentFrom(r: SearchResult, all: List<SearchResult>): String? {
+    if (!r.listed || r.copycat) return null
+    val top = all.firstOrNull { it.listed && !it.copycat } ?: return null
+    val sym = top.symbol?.takeIf { it.isNotBlank() } ?: return null
+    if (top.mint == r.mint) return null
+    val own = r.symbol.orEmpty()
+    if (own.equals(sym, ignoreCase = true)) return null
+    return sym.takeIf { own.contains(sym, ignoreCase = true) || r.name.orEmpty().contains(sym, ignoreCase = true) }
+}
+
+/** The three habits that avoid most scams, each with the glossary term that explains it. */
+val SCAM_RULES = listOf(
+    "Check the exact address — copycats copy names and logos." to "copycat",
+    "Make sure you can sell before you buy." to "exit",
+    "Never share your recovery phrase or sign something you don't understand." to "seed",
+)
+
+/** "3 rules to avoid scams": a compact card that stays on the Check tab; [open] is remembered. */
+@Composable
+private fun ScamRulesCard(open: Boolean, onToggle: () -> Unit) {
+    SectionCard {
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                .clickable(onClickLabel = if (open) "Hide the rules" else "Show the rules", onClick = onToggle),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Filled.Shield, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(12.dp))
+            Text("3 rules to avoid scams", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f))
+            Icon(if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        AnimatedVisibility(open) {
+            Column(Modifier.padding(top = 4.dp)) {
+                SCAM_RULES.forEachIndexed { i, (rule, term) ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("${i + 1}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary, modifier = Modifier.width(20.dp))
+                        Text(rule, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                        ExplainButton(term)
+                    }
+                }
+            }
+        }
+    }
+}
+
+const val NO_ADDRESS_IN_CLIPBOARD ="Your clipboard doesn't contain a Solana token address."
 
 /** A hint for the Check tab from outside it (the "paste" shortcut or link). */
 object CheckRequest {
@@ -307,12 +386,12 @@ private fun MoreWaysCard(onWatchlist: () -> Unit) {
         WayRow(Icons.Filled.Share, "Share from any app", "In X, Telegram, Phantom or your browser, tap Share and pick Tailcheck.")
         WayRow(Icons.Filled.TextFields, "Select any text", "Long-press any address, tap ⋮ in the menu that appears, then Check with Tailcheck.")
         if (Build.VERSION.SDK_INT >= 33) {
-            WayRow(Icons.Filled.QrCodeScanner, "Quick Settings tile", "Open the scanner from the notification shade.") {
+            WayRow(Icons.Filled.QrCodeScanner, "Quick button in your settings panel", "Swipe down from the top of the screen to open the scanner.") {
                 if (tileAdded) TextButton(onClick = {}, enabled = false) { Text("Added ✓") }
                 else TextButton(onClick = { requestAddTile(ctx) { scope.launch { store.setTileAdded() } } }) { Text("Add") }
             }
         } else {
-            WayRow(Icons.Filled.QrCodeScanner, "Quick Settings tile", "Edit Quick Settings to add 'Check token'.")
+            WayRow(Icons.Filled.QrCodeScanner, "Quick button in your settings panel", "Swipe down from the top of the screen, tap the pencil (edit) and add 'Check token'.")
         }
         // The "Add widget" button lives on the Watchlist tab, next to the tokens it shows.
         WayRow(Icons.Filled.Widgets, "Home-screen widget", "See your watched tokens at a glance.") {
@@ -346,16 +425,16 @@ private fun requestAddTile(ctx: Context, onAdded: () -> Unit) {
         ) { result ->
             when (result) {
                 StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED -> {
-                    onAdded(); toast(ctx, "Added. Pull down Quick Settings and tap \"Check token\".")
+                    onAdded(); toast(ctx, "Added. Swipe down from the top of the screen and tap \"Check token\".")
                 }
                 StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED -> {
-                    onAdded(); toast(ctx, "The \"Check token\" tile is already in Quick Settings.")
+                    onAdded(); toast(ctx, "The \"Check token\" button is already in your settings panel.")
                 }
                 StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_NOT_ADDED -> Unit
-                else -> toast(ctx, "Couldn't add the tile. Edit Quick Settings to add 'Check token'.")
+                else -> toast(ctx, "Couldn't add the button. Edit your settings panel to add 'Check token'.")
             }
         }
-    }.onFailure { toast(ctx, "Couldn't add the tile. Edit Quick Settings to add 'Check token'.") }
+    }.onFailure { toast(ctx, "Couldn't add the button. Edit your settings panel to add 'Check token'.") }
 }
 
 @Composable

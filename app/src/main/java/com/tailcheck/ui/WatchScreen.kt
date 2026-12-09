@@ -266,7 +266,7 @@ private fun AlertSettingsDialog(item: WatchItem, onDismiss: () -> Unit, onSave: 
                 Caption("Measured from today's price, then from your last alert.")
                 Spacer(Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("New red flags (minting, freezing, risk up)", Modifier.weight(1f))
+                    Text("New red flags (printing new tokens, freezing, risk up)", Modifier.weight(1f))
                     Switch(checked = risk, onCheckedChange = { risk = it })
                 }
                 Spacer(Modifier.height(10.dp))

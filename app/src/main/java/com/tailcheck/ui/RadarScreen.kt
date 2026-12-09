@@ -82,6 +82,8 @@ fun RadarScreen(onOpen: (String) -> Unit) {
             }
             IconButton(onClick = { reload++ }) { Icon(Icons.Filled.Refresh, "Refresh") }
         }
+        // Not a tips list: a clean check says nothing about where the price goes next.
+        Caption("Lower risk means no traps were found — not that the price will go up.", Modifier.padding(top = 4.dp))
         Spacer(Modifier.height(10.dp))
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
             listOf("trending" to "Trending", "new" to "Just launched").forEachIndexed { i, (k, label) ->
@@ -160,7 +162,8 @@ private fun RadarRow(p: RadarPool, onClick: () -> Unit) {
             }
             Column(horizontalAlignment = Alignment.End) {
                 Text(Fmt.usd(p.priceUsd), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                Text(Fmt.pct(p.change24hPct), color = changeColor(p.change24hPct), style = MaterialTheme.typography.bodySmall)
+                // Neutral: green gains next to "Lower risk" read like a buy signal.
+                Text(Fmt.pct(p.change24hPct) + " 24h", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             }
         }
     }

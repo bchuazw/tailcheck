@@ -63,7 +63,7 @@ class AlertRulesTest {
     @Test fun mintingBackOnAndRiskUp() {
         val ev = mutableListOf<AlertEvent>()
         AlertWorker.evaluate(item(), WatchToken(priceUsd = 1.0, liquidityUsd = 100_000.0, level = "high", mintAuthority = true, freezeAuthority = false), ev)
-        assertTrue(ev.any { it.title.contains("minting") })
+        assertTrue(ev.any { it.title.contains("printing new tokens") })
         assertTrue(ev.any { it.title.contains("risk went up") })
     }
 

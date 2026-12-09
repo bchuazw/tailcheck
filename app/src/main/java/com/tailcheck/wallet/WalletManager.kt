@@ -46,7 +46,8 @@ class WalletManager(private val app: Application) {
 
     private fun build(c: String) = SeekerConnect(
         SeekerConnectConfig(
-            identity = DappIdentity("Tailcheck", BuildConfig.API_BASE, "icon.png"),
+            // The public site, not the API host: wallets show this domain, and a workers.dev name looked like phishing.
+            identity = DappIdentity("Tailcheck", BuildConfig.SITE_URL, "icon.png"),
             chain = "solana:$c",
         ),
         MwaSeekerLink(app),
@@ -99,11 +100,12 @@ class WalletManager(private val app: Application) {
      * plain connect for wallets without sign-in support.
      */
     suspend fun connect(host: ComponentActivity): String {
-        val domain = java.net.URI(BuildConfig.API_BASE).host
+        // "tailcheck.pages.dev": the backend accepts it as a Sign In With Solana domain. API calls stay on API_BASE.
+        val domain = java.net.URI(BuildConfig.SITE_URL).host
         val payload = SeekerSignInPayload(
             domain = domain,
             statement = "Sign in to Tailcheck to prove you own this wallet. This is free and sends no transaction.",
-            uri = BuildConfig.API_BASE,
+            uri = BuildConfig.SITE_URL,
             version = "1",
             chainId = "solana:$cluster",
             nonce = UUID.randomUUID().toString().replace("-", "").take(16),

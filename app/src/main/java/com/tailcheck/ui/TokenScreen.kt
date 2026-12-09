@@ -25,6 +25,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -93,6 +95,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.tailcheck.TailcheckApp
@@ -106,6 +109,7 @@ import com.tailcheck.data.TokenReport
 import com.tailcheck.data.Verdict
 import com.tailcheck.data.attempt
 import com.tailcheck.data.isYoungLowRisk
+import com.tailcheck.data.tradingHours
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -169,6 +173,7 @@ fun TokenScreen(
             TokenCache.put(mint, r, now)
             loadedKey = reloadKey
             store.addRecent(r)
+            store.syncWatchNames(r)
             // Only buzz the first time this token is shown, not on every refresh.
             if (firstLoad && r.verdict.level == "high") buzz(ctx)
         } catch (e: CancellationException) {
@@ -287,16 +292,27 @@ fun TokenScreen(
     }
 }
 
+/**
+ * Why the Trade button is hidden, or null to show it: a copycat, or no way to sell once Jupiter has
+ * had an hour to pick the token up. Other high-risk tokens keep the button behind a warning dialog.
+ */
+fun tradeBlockReason(r: TokenReport): String? = when {
+    r.impostorOf != null -> "Trading hidden: this is a copycat"
+    r.exit?.routeFound == false && (r.tradingHours() ?: Double.MAX_VALUE) >= 1.0 -> "Trading hidden: there's no way to sell"
+    else -> null
+}
+
 /** Sticky actions, so Watch and Trade are always one tap away however long the report is. */
 @Composable
 private fun TokenActionBar(r: TokenReport, watching: Boolean, onToggleWatch: () -> Unit, onTrade: () -> Unit) {
     val high = r.verdict.level == "high"
+    val blocked = tradeBlockReason(r)
     // Landscape has little height: a slimmer bar without the caption (the verdict card says it already).
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     Surface(color = MaterialTheme.colorScheme.background) {
         Column {
             HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-            if (high && !landscape) {
+            if (high && blocked == null && !landscape) {
                 Text(
                     "Serious red flags. If you trade anyway, only use money you can afford to lose.",
                     style = MaterialTheme.typography.labelSmall, color = riskColor("high"),
@@ -326,7 +342,13 @@ private fun TokenActionBar(r: TokenReport, watching: Boolean, onToggleWatch: () 
                     high -> FilledTonalButton(onClick = onToggleWatch, modifier = Modifier.weight(1f), content = watchLabel)
                     else -> Button(onClick = onToggleWatch, modifier = Modifier.weight(1f), content = watchLabel)
                 }
-                OutlinedButton(onClick = onTrade, modifier = Modifier.weight(1f)) {
+                if (blocked != null) {
+                    // In place of the button, so it's clear why there's no way to trade from here.
+                    OutlinedButton(onClick = {}, enabled = false, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 8.dp)) {
+                        Text(blocked, style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center)
+                    }
+                } else OutlinedButton(onClick = onTrade, modifier = Modifier.weight(1f)) {
                     Icon(Icons.Filled.SwapHoriz, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Trade", maxLines = 1)
@@ -382,6 +404,8 @@ private fun TokenBody(r: TokenReport, fetchedAt: Long?, onAbout: () -> Unit, onR
                 }
             }
         }
+        // This exact address is the CoinGecko-listed coin: the answer to "is this the real one?".
+        if (r.listed) TagChip(listedChipText(r.symbol), riskColor("low"))
 
         // The shared address was a trading pool; the check is for its token.
         r.resolvedFrom?.pool?.let { pool ->
@@ -446,17 +470,18 @@ private fun TokenBody(r: TokenReport, fetchedAt: Long?, onAbout: () -> Unit, onR
             Spacer(Modifier.height(8.dp))
             Grid(
                 listOf(
-                    Stat("Liquidity", Fmt.value(r.liquidityUsd), null, "liquidity"),
+                    Stat("Liquidity", Fmt.value(r.liquidityUsd), null, "liquidity", liquidityAssessment(r.liquidityUsd)),
                     Stat("Market cap", Fmt.usd(r.marketCapUsd ?: r.fdvUsd), if (r.marketCapUsd == null && r.fdvUsd != null) "counting all tokens" else null, "marketcap"),
                     Stat("Traded in 24h", Fmt.value(r.volume24hUsd), null, "activity"),
-                    Stat("Trading for", Fmt.age(r.pool?.ageHours), r.pool?.dex?.let { "on $it" }, "age"),
+                    // The oldest pool's age, like the "trading for N days" reason (no DEX name: it means nothing to newcomers).
+                    Stat("Trading for", Fmt.age(r.tradingHours()), null, "age", ageAssessment(r.tradingHours())),
                     Stat("Buys / sells 24h", r.trades24h?.let { "${it.buys ?: "—"} / ${it.sells ?: "—"}" } ?: "—",
                         r.trades24h?.let { t ->
                             if (t.buyers != null && t.sellers != null) plural(t.buyers, "buyer", "buyers") + " · " + plural(t.sellers, "seller", "sellers") else null
                         }, "activity"),
                     Stat(
-                        "CoinGecko trust score", r.gtScore?.let { "${it.toInt()}/100" } ?: "—",
-                        if (r.gtVerified == true) "verified" else if (r.gtScore != null) "higher is better" else null,
+                        "CoinGecko rating", r.gtScore?.let { "${it.toInt()}/100" } ?: "—",
+                        if (r.gtScore == null) null else if (r.gtVerified == true) "verified · CoinGecko's own score" else "higher is better · CoinGecko's own score",
                         "trustscore",
                     ),
                 )
@@ -466,22 +491,26 @@ private fun TokenBody(r: TokenReport, fetchedAt: Long?, onAbout: () -> Unit, onR
         SectionCard {
             Text("Holders", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                StatTile("Holders", Fmt.count(r.holders?.count), Modifier.weight(1f), hint = r.holders?.change7dPct?.let { Fmt.pct(it) + " in 7 days" },
-                    term = "holders")
-                StatTile("Creator holds", Fmt.pct(r.devHoldingPct, signed = false), Modifier.weight(1f), term = "creator")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+                val holders = holdersAssessment(r.holders?.count)
+                StatTile("Holders", Fmt.count(r.holders?.count), Modifier.weight(1f).fillMaxHeight(),
+                    hint = r.holders?.change7dPct?.let { Fmt.pct(it) + " in 7 days" }, term = "holders",
+                    extra = holders?.let { a -> { AssessmentLine(a) } })
+                StatTile("Creator holds", Fmt.pct(r.devHoldingPct, signed = false), Modifier.weight(1f).fillMaxHeight(), term = "creator")
             }
             Spacer(Modifier.height(8.dp))
             val top = r.holders?.top10Pct
+            val topA = top10Assessment(top, r.listed)
             StatTile(
                 "Top 10 hold", Fmt.pct(top, signed = false), Modifier.fillMaxWidth(), term = "holders",
                 extra = top?.let { t ->
                     {
+                        topA?.let { AssessmentLine(it) }
                         Spacer(Modifier.height(8.dp))
                         LinearProgressIndicator(
                             progress = { (t / 100).toFloat().coerceIn(0f, 1f) },
                             modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(50)),
-                            color = riskColor(if (t >= 50) "high" else if (t >= 30) "caution" else "low"),
+                            color = riskColor(topA?.level ?: "low"),
                             trackColor = MaterialTheme.colorScheme.background,
                             gapSize = 0.dp,
                             drawStopIndicator = {},
@@ -516,27 +545,119 @@ private fun TokenBody(r: TokenReport, fetchedAt: Long?, onAbout: () -> Unit, onR
 }
 
 /**
- * "3 red flags · 2 warnings · risk score 73/100", built from the reasons rather than the API headline.
+ * "Risk: high (score 73/100) · 3 red flags · 2 warnings", built from the reasons rather than the API
+ * headline: the plain scale first, the number after.
  * [young]: the card already says "No red flags yet, but it has little history", so don't repeat it.
  */
 fun verdictSubline(v: Verdict, young: Boolean = false): String {
     val bad = v.reasons.count { it.severity == "bad" }
     val warn = v.reasons.count { it.severity == "warn" }
     val parts = mutableListOf<String>()
+    if (v.level != "unknown") parts += riskScaleLine(v.riskScore, v.level)
     if (bad > 0) parts += plural(bad, "red flag", "red flags")
     if (warn > 0) parts += plural(warn, "warning", "warnings")
-    if (bad == 0 && warn == 0 && !young) parts += if (v.level == "unknown") "No trading data yet" else "No red flags found"
-    if (v.level != "unknown") parts += "risk score ${v.riskScore}/100"
+    if (bad == 0 && warn == 0 && !young) parts += if (v.level == "unknown") "no trading data yet" else "no red flags found"
     return parts.joinToString(" · ").replaceFirstChar { it.uppercaseChar() }
 }
 
-/** The line under the reasons that explains how the score is made, true also when it was clamped. */
-fun scoreExplainer(v: Verdict): String {
-    val raw = v.reasons.sumOf { it.points ?: 0 }
-    return when {
-        raw < 0 -> "Risk score = sum of the points shown (−${-raw}). Score can't go below 0."
-        raw > 100 -> "Risk score = sum of the points shown ($raw). Score can't go above 100."
-        else -> "Risk score = sum of the points shown (0–100)"
+/** The risk score as a plain word: 0–24 low, 25–59 medium, 60 and up high. */
+fun riskScale(score: Int): String = when {
+    score >= 60 -> "high"
+    score >= 25 -> "medium"
+    else -> "low"
+}
+
+/**
+ * "Risk: medium (score 40/100)". The word follows the verdict level when there is one, so the line can
+ * never say "low" next to a Caution verdict (red flags decide the level even when the score is small).
+ */
+fun riskScaleLine(score: Int, level: String? = null): String {
+    val word = when (level) {
+        "high" -> "high"
+        "caution" -> "medium"
+        "low" -> "low"
+        else -> riskScale(score)
+    }
+    return "Risk: $word (score $score/100)"
+}
+
+/** The line under the reasons that explains how the score is made. */
+const val SCORE_EXPLAINER = "Points add up to the risk score, kept between 0 and 100."
+
+/** "✓ The real $BONK · listed on CoinGecko", for the token whose exact address CoinGecko lists. */
+fun listedChipText(symbol: String?): String =
+    "✓ The real ${symbol?.takeIf { it.isNotBlank() }?.let { "$$it" } ?: "coin"} · listed on CoinGecko"
+
+/** A one-line plain reading of a stat. [level] tints it: "low" green, "caution" amber, "high" red. */
+data class Assessment(val text: String, val level: String)
+
+/** Top 10 wallets' share. Big listed coins are often held by exchanges and treasuries, so that's only amber. */
+fun top10Assessment(pct: Double?, listed: Boolean = false): Assessment? = when {
+    pct == null -> null
+    pct > 50 -> if (listed) Assessment("A few wallets hold most of it — common for big coins: exchanges and treasuries", "caution")
+        else Assessment("A few wallets hold most of it", "high")
+    pct >= 30 -> Assessment("Fairly concentrated", "caution")
+    else -> Assessment("Spread out — good", "low")
+}
+
+fun liquidityAssessment(usd: Double?): Assessment? = when {
+    usd == null -> null
+    usd < 5_000 -> Assessment("Almost nothing to sell into", "high")
+    usd < 50_000 -> Assessment("Thin — selling can move the price", "caution")
+    usd >= 1_000_000 -> Assessment("Deep — easy to trade", "low")
+    else -> null
+}
+
+fun holdersAssessment(count: Long?): Assessment? = when {
+    count == null -> null
+    count < 100 -> Assessment("Very few holders", "caution")
+    count >= 10_000 -> Assessment("Widely held", "low")
+    else -> null
+}
+
+fun ageAssessment(hours: Double?): Assessment? = when {
+    hours == null -> null
+    hours < 24 -> Assessment("Brand new", "high")
+    hours < 24 * 30 -> Assessment("Young", "caution")
+    hours >= 24 * 180 -> Assessment("Long history", "low")
+    else -> null
+}
+
+@Composable
+private fun AssessmentLine(a: Assessment) {
+    Text(a.text, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = riskColor(a.level),
+        maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+}
+
+/** What a sale loses: the larger of the effective loss and the price impact, else what [outUsd] implies. Null if unknown. */
+fun exitLossPct(q: ExitQuote, soldUsd: Double?): Double? {
+    val worst = listOfNotNull(q.effectiveLossPct, q.priceImpactPct).maxOrNull()
+    val implied = if (soldUsd != null && soldUsd > 0 && q.outUsd != null) (1 - q.outUsd / soldUsd) * 100 else null
+    return (worst ?: implied)?.coerceIn(0.0, 100.0)
+}
+
+/**
+ * The one plain figure of the exit check: "Sell $100 → get back about $99.30 (about 0.7% less)".
+ * The dollar amount follows from the loss, so the two always agree. [what] is what's sold ("$100",
+ * "your 1,200 $BONK"); [defaultUsd] stands in when the quote doesn't say what the sale is worth.
+ */
+fun exitFigure(what: String, q: ExitQuote, defaultUsd: Double? = null): String? {
+    val sold = q.inUsd?.takeIf { it > 0 } ?: defaultUsd ?: return null
+    val loss = exitLossPct(q, sold) ?: return null
+    val back = sold * (1 - loss / 100)
+    val lossText = if (loss < 0.05) "almost nothing lost" else "about ${lossPct(loss)} less"
+    return "Sell $what → get back about ${Fmt.value(back)} ($lossText)"
+}
+
+private fun lossPct(v: Double): String = String.format(Locale.US, if (v < 10) "%.1f%%" else "%.0f%%", v)
+
+/** "via a Solana trading pool (Scorch)": the route without assuming anyone knows DEX names. */
+fun exitRouteText(q: ExitQuote): String? {
+    val labels = (listOfNotNull(q.routeLabel) + q.routeLabels).filter { it.isNotBlank() }.distinct()
+    return when (labels.size) {
+        0 -> null
+        1 -> "via a Solana trading pool (${labels[0]})"
+        else -> "via Solana trading pools (${labels.joinToString(", ")})"
     }
 }
 
@@ -592,7 +713,7 @@ fun VerdictCard(r: TokenReport, onAbout: (() -> Unit)? = null, onRefresh: (() ->
         }
         if (v.level != "unknown" && v.reasons.any { it.points != null }) {
             Spacer(Modifier.height(4.dp))
-            Caption(scoreExplainer(v))
+            Caption(SCORE_EXPLAINER)
         }
         Spacer(Modifier.height(10.dp))
         Column(
@@ -621,8 +742,8 @@ private fun ReasonRow(reason: Reason, onRefresh: (() -> Unit)? = null) {
         Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp).padding(top = 1.dp))
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
-            Text(fixPlurals(reason.title), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-            if (reason.detail.isNotBlank()) Caption(fixPlurals(reason.detail))
+            Text(plainWords(fixPlurals(reason.title)), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+            if (reason.detail.isNotBlank()) Caption(plainWords(fixPlurals(reason.detail)))
         }
         // "Some checks unavailable": a retry often fills the gaps.
         if (onRefresh != null) {
@@ -654,11 +775,12 @@ private fun severityIcon(s: String): ImageVector = when (s) {
     else -> Icons.Filled.Warning
 }
 
-/** This token copies the ticker of a CoinGecko-listed one: say so first, and offer the real one. */
+/** This token copies the name of a CoinGecko-listed one: say so first, and offer the real one. */
 @Composable
 private fun ImpostorBanner(r: TokenReport, real: Impostor, onOpenToken: (String) -> Unit) {
     val red = riskColor("high")
-    val sym = "$" + (real.symbol ?: r.symbol ?: "token").uppercase()
+    // The real coin's symbol as CoinGecko spells it.
+    val sym = "$" + (real.symbol?.takeIf { it.isNotBlank() } ?: r.symbol ?: "token")
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(red.copy(alpha = 0.16f))
             .padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 6.dp)
@@ -670,7 +792,7 @@ private fun ImpostorBanner(r: TokenReport, real: Impostor, onOpenToken: (String)
                 Text("Not the real $sym", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = red)
                 Text(
                     "CoinGecko lists $sym at ${Extract.short(real.mint)}" + (real.name?.let { " ($it)" } ?: "") +
-                        ". This is a different token that copies its ticker.",
+                        ". This is a different token that copies its name.",
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface,
                 )
             }
@@ -757,16 +879,7 @@ private fun ExitCard(r: TokenReport) {
         }
         Spacer(Modifier.height(8.dp))
         when {
-            q != null -> {
-                ExitQuoteLine("Selling $100", q, r)
-                if (q.routeFound != false && q.priceImpactPct != null) {
-                    val explain = LocalExplain.current
-                    TextButton(
-                        onClick = { explain("impact") },
-                        contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
-                    ) { Text("What's price impact?") }
-                }
-            }
+            q != null -> ExitQuoteLine("$100", q, r, defaultUsd = 100.0)
             failed != null -> Row(verticalAlignment = Alignment.CenterVertically) {
                 Caption(failed!!, Modifier.weight(1f))
                 TextButton(onClick = { retry++ }) { Text("Retry") }
@@ -779,7 +892,7 @@ private fun ExitCard(r: TokenReport) {
         }
         mine?.let { (amount, mq) ->
             Spacer(Modifier.height(8.dp))
-            ExitQuoteLine("Selling your $amount ${r.symbol?.let { "$$it" } ?: "tokens"}", mq, r)
+            ExitQuoteLine("your $amount ${r.symbol?.let { "$$it" } ?: "tokens"}", mq, r)
         }
         mineMsg?.let { Spacer(Modifier.height(6.dp)); Caption(it) }
         // A connected mainnet wallet can quote its own balance (fetched only when asked).
@@ -814,12 +927,13 @@ private fun ExitCard(r: TokenReport) {
     }
 }
 
+/** [what]: what's being sold, "$100" or "your 1,200 $BONK". */
 @Composable
-private fun ExitQuoteLine(what: String, q: ExitQuote, r: TokenReport) {
+private fun ExitQuoteLine(what: String, q: ExitQuote, r: TokenReport, defaultUsd: Double? = null) {
     when (q.routeFound) {
         false -> {
             // Jupiter indexes brand-new launchpad tokens with a few minutes' lag, so a missing route then isn't alarming.
-            val tooNew = (r.pool?.ageHours ?: Double.MAX_VALUE) < 1.0
+            val tooNew = (r.tradingHours() ?: Double.MAX_VALUE) < 1.0
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(if (tooNew) Icons.Outlined.HelpOutline else Icons.Filled.Cancel, null,
                     tint = if (tooNew) riskColor(null) else riskColor("high"), modifier = Modifier.size(20.dp))
@@ -829,26 +943,55 @@ private fun ExitQuoteLine(what: String, q: ExitQuote, r: TokenReport) {
                         style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
                         color = if (tooNew) MaterialTheme.colorScheme.onSurface else riskColor("high"))
                     Caption(if (tooNew) "Trading started under an hour ago; Jupiter usually picks new tokens up within minutes."
-                        else "$what for SOL has no route, so you may not be able to sell this token.")
+                        else "Selling $what for SOL has no route, so you may not be able to sell this token.")
                 }
             }
         }
         else -> {
-            val impact = q.priceImpactPct
+            val sold = q.inUsd?.takeIf { it > 0 } ?: defaultUsd
+            val loss = exitLossPct(q, sold)
             val c = when {
-                impact == null -> MaterialTheme.colorScheme.onSurface
-                impact > 10 -> riskColor("high")
-                impact > 3 -> riskColor("caution")
+                loss == null -> MaterialTheme.colorScheme.onSurface
+                loss > 10 -> riskColor("high")
+                loss > 3 -> riskColor("caution")
                 else -> MaterialTheme.colorScheme.onSurface
             }
+            // One plain figure first; the SOL amount, impact and route are in Details.
             Text(
-                "$what gets you ${solAmount(q.outSol)} SOL" + (q.outUsd?.let { " (${Fmt.value(it)})" } ?: "") +
-                    (impact?.let { " · price impact ${impactPct(it)}" } ?: ""),
+                exitFigure(what, q, defaultUsd) ?: "Selling $what gets you ${solAmount(q.outSol)} SOL",
                 style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = c,
             )
-            val route = q.routeLabel ?: q.routeLabels.firstOrNull()
-            Caption(listOfNotNull(route?.let { "Via $it" },q.effectiveLossPct?.takeIf { it > 0.05 }?.let { "you'd lose about ${impactPct(it)} vs the market price" })
-                .joinToString(" · ").replaceFirstChar { it.uppercaseChar() }.ifEmpty { "Quote from Jupiter" })
+            ExitDetails(q)
+        }
+    }
+}
+
+/** A small expandable row with the numbers behind the exit figure. */
+@Composable
+private fun ExitDetails(q: ExitQuote) {
+    var open by remember { mutableStateOf(false) }
+    Row(
+        Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = if (open) "Hide details" else "Show details") { open = !open }
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("Details", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Icon(if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
+    }
+    AnimatedVisibility(open) {
+        Column {
+            Caption("You'd get ${solAmount(q.outSol)} SOL" + (q.outUsd?.let { " (${Fmt.value(it)})" } ?: ""))
+            q.priceImpactPct?.let { Caption("Price impact: ${impactPct(it)}") }
+            q.effectiveLossPct?.let { Caption("Loss vs the market price: ${impactPct(it)}") }
+            Caption(listOfNotNull("Quote from Jupiter", exitRouteText(q)).joinToString(" "))
+            if (q.priceImpactPct != null) {
+                val explain = LocalExplain.current
+                TextButton(
+                    onClick = { explain("impact") },
+                    contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
+                ) { Text("What's price impact?") }
+            }
         }
     }
 }
@@ -887,14 +1030,18 @@ private fun CheckRow(
     }
 }
 
-/** A market stat tile: label, value, optional hint and the glossary term that explains it. */
-private data class Stat(val label: String, val value: String, val hint: String?, val term: String?)
+/** A market stat tile: label, value, optional hint, the glossary term that explains it and a plain reading. */
+private data class Stat(val label: String, val value: String, val hint: String?, val term: String?, val assessment: Assessment? = null)
 
 @Composable
 private fun Grid(items: List<Stat>) {
     items.chunked(2).forEach { row ->
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
-            row.forEach { s -> StatTile(s.label, s.value, Modifier.weight(1f), hint = s.hint, term = s.term) }
+        // Same height for both tiles of a row, whether or not one has a plain-reading line.
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(bottom = 8.dp)) {
+            row.forEach { s ->
+                StatTile(s.label, s.value, Modifier.weight(1f).fillMaxHeight(), hint = s.hint, term = s.term,
+                    extra = s.assessment?.let { a -> { AssessmentLine(a) } })
+            }
             if (row.size == 1) Spacer(Modifier.weight(1f))
         }
     }

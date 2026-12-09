@@ -101,7 +101,7 @@ class AlertWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
             }
             if (item.riskAlerts) {
                 if (t.mintAuthority == true && item.lastMintAuthority == false)
-                    events += AlertEvent(item.mint, item.symbol, "$sym: minting turned back on", "Someone can now create new $sym tokens. That can dilute your holding.")
+                    events += AlertEvent(item.mint, item.symbol, "$sym: printing new tokens turned back on", "Someone can now create new $sym tokens. That can dilute your holding.")
                 if (t.freezeAuthority == true && item.lastFreezeAuthority == false)
                     events += AlertEvent(item.mint, item.symbol, "$sym: tokens can now be frozen", "The creator can freeze holders' tokens so they can't be sold.")
                 val was = rank[item.lastLevel]; val now = rank[t.level]

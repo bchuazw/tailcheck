@@ -29,6 +29,12 @@ class ModelsTest {
         val old = Api.json.decodeFromString<TokenReport>("""{"mint":"m","exit":{"routeFound":false,"outSol":null,"routeLabels":[]}}""")
         assertNull(old.token2022)
         assertEquals(false, old.exit?.routeFound)
+        assertFalse(old.listed)
+        assertNull(old.marketAgeHours)
+        val listed = Api.json.decodeFromString<TokenReport>("""{"mint":"m","symbol":"BONK","listed":true,"marketAgeHours":26280.5}""")
+        assertTrue(listed.listed)
+        assertEquals(26280.5, listed.marketAgeHours!!, 0.0)
+        assertEquals("BONK", listed.symbol)
     }
 
     @Test fun walletThreatsAndTraps() {

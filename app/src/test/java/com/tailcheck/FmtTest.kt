@@ -10,7 +10,7 @@ import com.tailcheck.ui.fixPlurals
 import com.tailcheck.ui.headlineDetail
 import com.tailcheck.ui.plural
 import com.tailcheck.ui.riskLabel
-import com.tailcheck.ui.scoreExplainer
+import com.tailcheck.ui.SCORE_EXPLAINER
 import com.tailcheck.ui.verdictSubline
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -41,10 +41,8 @@ class FmtTest {
         assertEquals("1 buyer · 2 sellers", plural(1, "buyer", "buyers") + " · " + plural(2, "seller", "sellers"))
     }
 
-    @Test fun scoreLineSaysWhenClamped() {
-        val v = Verdict(level = "low", riskScore = 0, reasons = listOf(Reason(severity = "good", points = -5), Reason(severity = "good", points = -3)))
-        assertEquals("Risk score = sum of the points shown (−8). Score can't go below 0.", scoreExplainer(v))
-        assertEquals("Risk score = sum of the points shown (0–100)", scoreExplainer(Verdict(level = "caution", riskScore = 25, reasons = listOf(Reason(points = 25)))))
+    @Test fun scoreLineIsPlain() {
+        assertEquals("Points add up to the risk score, kept between 0 and 100.", SCORE_EXPLAINER)
     }
 
     @Test fun youngLowRisk() {
@@ -54,7 +52,9 @@ class FmtTest {
         assertFalse(TokenReport(mint = "m", coingeckoCoinId = "bonk", pool = PoolInfo(ageHours = 5336.0), verdict = low).isYoungLowRisk())
         assertFalse(TokenReport(mint = "m", verdict = Verdict(level = "high")).isYoungLowRisk())
         assertEquals("Lower risk · young token", riskLabel("low", young = true))
-        assertEquals("Risk score 0/100", verdictSubline(Verdict(level = "low", riskScore = 0), young = true))
+        assertEquals("Risk: low (score 0/100)", verdictSubline(Verdict(level = "low", riskScore = 0), young = true))
+        // The oldest pool's age wins over the main pool's.
+        assertFalse(TokenReport(mint = "m", coingeckoCoinId = "x", marketAgeHours = 24.0 * 400, pool = PoolInfo(ageHours = 24.0 * 10), verdict = low).isYoungLowRisk())
     }
 
     @Test fun valueNeverShowsTinyPriceFormat() {
@@ -86,7 +86,8 @@ class FmtTest {
             level = "high", riskScore = 73,
             reasons = listOf(Reason(severity = "bad"), Reason(severity = "bad"), Reason(severity = "warn"), Reason(severity = "good")),
         )
-        assertEquals("2 red flags · 1 warning · risk score 73/100", verdictSubline(v))
-        assertEquals("No red flags found · risk score 4/100", verdictSubline(Verdict(level = "low", riskScore = 4)))
+        assertEquals("Risk: high (score 73/100) · 2 red flags · 1 warning", verdictSubline(v))
+        assertEquals("Risk: low (score 4/100) · no red flags found", verdictSubline(Verdict(level = "low", riskScore = 4)))
+        assertEquals("No trading data yet", verdictSubline(Verdict(level = "unknown")))
     }
 }

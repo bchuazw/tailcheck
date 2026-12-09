@@ -1,6 +1,7 @@
 package com.tailcheck.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -74,7 +75,7 @@ fun AboutScreen(onBack: () -> Unit, onLearn: () -> Unit = {}) {
             SectionCard {
                 Text("The verdict", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(6.dp))
-                Caption("Every check reads live CoinGecko on-chain data and runs the same transparent rules. Each red flag or warning adds points to a risk score from 0 to 100; good signs lower it. The token page shows each reason's points.")
+                Caption("Every check reads live CoinGecko market data and runs the same transparent rules. Each red flag or warning adds points to a risk score from 0 to 100; good signs lower it. The token page shows each reason's points.")
                 Spacer(Modifier.height(10.dp))
                 LevelRow("high", "High risk", "Two or more red flags, a failed honeypot check, or a score of 60+.")
                 LevelRow("caution", "Caution", "One red flag, three or more warnings, or a score of 25+.")
@@ -104,8 +105,12 @@ fun AboutScreen(onBack: () -> Unit, onLearn: () -> Unit = {}) {
                 Caption("No accounts and no tracking. Your watchlist and settings stay on this phone. Wallet actions only happen after you approve them in your wallet app.")
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                OutlinedButton(onClick = { runCatching { uri.openUri("https://github.com/bchuazw/tailcheck") } }, modifier = Modifier.weight(1f)) { Text("Source code") }
-                OutlinedButton(onClick = { runCatching { uri.openUri("https://github.com/bchuazw/tailcheck/blob/main/PRIVACY.md") } }, modifier = Modifier.weight(1f)) { Text("Privacy") }
+                OutlinedButton(onClick = { runCatching { uri.openUri(BuildConfig.SITE_URL) } }, modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(4.dp)) { Text("Website", maxLines = 1) }
+                OutlinedButton(onClick = { runCatching { uri.openUri("https://github.com/bchuazw/tailcheck") } }, modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(4.dp)) { Text("Source code", maxLines = 1) }
+                OutlinedButton(onClick = { runCatching { uri.openUri("https://github.com/bchuazw/tailcheck/blob/main/PRIVACY.md") } }, modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(4.dp)) { Text("Privacy", maxLines = 1) }
             }
             Caption("Tailcheck ${BuildConfig.VERSION_NAME}. Information, not financial advice.", Modifier.fillMaxWidth())
             AttributionLine(null)

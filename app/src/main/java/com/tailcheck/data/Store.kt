@@ -75,6 +75,7 @@ class Store(private val context: Context) {
     private val kTileAdded = stringPreferencesKey("tile_added")
     private val kLearnSeen = stringPreferencesKey("learn_seen")
     private val kChecks = stringPreferencesKey("checks")
+    private val kRulesOpen = stringPreferencesKey("rules_open")
 
     private val watchSer = ListSerializer(WatchItem.serializer())
     private val recentSer = ListSerializer(RecentCheck.serializer())
@@ -92,6 +93,8 @@ class Store(private val context: Context) {
     val tileAdded: Flow<Boolean> = ds.data.map { it[kTileAdded] == "1" }
     /** Show the "New to crypto? Start here" card: hidden once the guide was opened or after 3 checks. */
     val showBeginnerCard: Flow<Boolean> = ds.data.map { it[kLearnSeen] != "1" && (it[kChecks]?.toIntOrNull() ?: 0) < 3 }
+    /** The "3 rules to avoid scams" card: null until it was first shown, then whether it's expanded. */
+    val rulesOpen: Flow<Boolean?> = ds.data.map { p -> p[kRulesOpen]?.let { it == "1" } }
 
     suspend fun watchNow(): List<WatchItem> = watchlist.first()
 
@@ -112,6 +115,16 @@ class Store(private val context: Context) {
             lastChecked = System.currentTimeMillis(),
             young = levelSource == "full" && r.isYoungLowRisk(),
         )
+    }
+
+    /** A fresh check renames a watched token as the API now spells it (listed coins use CoinGecko's casing). */
+    suspend fun syncWatchNames(r: TokenReport) {
+        val item = watchNow().firstOrNull { it.mint == r.mint } ?: return
+        val symbol = r.symbol?.takeIf { it.isNotBlank() } ?: item.symbol
+        val name = r.name?.takeIf { it.isNotBlank() } ?: item.name
+        val image = r.imageUrl ?: item.imageUrl
+        if (symbol == item.symbol && name == item.name && image == item.imageUrl) return
+        updateWatch { list -> list.map { if (it.mint == r.mint) it.copy(symbol = symbol, name = name, imageUrl = image) else it } }
     }
 
     suspend fun removeWatch(mint: String) = updateWatch { list -> list.filterNot { it.mint == mint } }
@@ -138,4 +151,5 @@ class Store(private val context: Context) {
     suspend fun setOnboarded() = ds.edit { it[kOnboarded] = "1" }
     suspend fun setTileAdded() = ds.edit { it[kTileAdded] = "1" }
     suspend fun setLearnSeen() = ds.edit { it[kLearnSeen] = "1" }
+    suspend fun setRulesOpen(open: Boolean) = ds.edit { it[kRulesOpen] = if (open) "1" else "0" }
 }

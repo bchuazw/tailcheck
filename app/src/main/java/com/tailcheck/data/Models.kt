@@ -86,11 +86,18 @@ data class TokenReport(
     val tokenProgram: String? = null,
     /** Token-2022 extensions and their trap-relevant values; null for SPL Token mints. */
     val token2022: Token2022Info? = null,
-    /** The CoinGecko-listed token this one copies the ticker of, when it is a copycat. */
+    /** The CoinGecko-listed token this one copies the name (ticker) of, when it is a copycat. */
     val impostorOf: Impostor? = null,
     /** A Jupiter quote to sell $100 of the token for SOL; null when skipped or timed out. */
     val exit: ExitQuote? = null,
+    /** This exact address is the CoinGecko-listed coin (not just a coin with the same name). */
+    val listed: Boolean = false,
+    /** How long the token has traded, from its oldest pool; null when unknown. */
+    val marketAgeHours: Double? = null,
 )
+
+/** How long the token has traded: the oldest pool's age, else the main pool's (matches the "trading for N days" reason). */
+fun TokenReport.tradingHours(): Double? = marketAgeHours ?: pool?.ageHours
 
 /**
  * A "low" verdict on a token with little history: not listed on CoinGecko, or trading for under
@@ -103,7 +110,7 @@ fun TokenReport.isYoungLowRisk(): Boolean {
     // MATURE_MARKET / NEW_MARKET use the oldest pool, which is better than the main pool's age.
     if ("MATURE_MARKET" in codes) return false
     if ("NEW_MARKET" in codes) return true
-    val age = pool?.ageHours ?: return false
+    val age = tradingHours() ?: return false
     return age < 90 * 24
 }
 
