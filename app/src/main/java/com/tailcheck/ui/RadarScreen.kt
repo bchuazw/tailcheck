@@ -1,0 +1,122 @@
+package com.tailcheck.ui
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.tailcheck.data.Api
+import com.tailcheck.data.Attribution
+import com.tailcheck.data.RadarPool
+
+@Composable
+fun RadarScreen(onOpen: (String) -> Unit) {
+    var kind by rememberSaveable { mutableStateOf("trending") }
+    var hideHigh by rememberSaveable { mutableStateOf(true) }
+    var pools by remember { mutableStateOf<List<RadarPool>?>(null) }
+    var attribution by remember { mutableStateOf<Attribution?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var reload by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(kind, reload) {
+        error = null
+        pools = null
+        runCatching { Api.radar(kind) }
+            .onSuccess { pools = it.pools; attribution = it.attribution }
+            .onFailure { error = it.message ?: "Couldn't load the radar." }
+    }
+
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Radar", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Caption("What's moving on Solana right now, already risk-checked.")
+            }
+            IconButton(onClick = { reload++ }) { Icon(Icons.Filled.Refresh, "Refresh") }
+        }
+        Spacer(Modifier.height(10.dp))
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            listOf("trending" to "Trending", "new" to "New pools").forEachIndexed { i, (k, label) ->
+                SegmentedButton(selected = kind == k, onClick = { kind = k }, shape = SegmentedButtonDefaults.itemShape(i, 2)) { Text(label) }
+            }
+        }
+        Row(Modifier.padding(vertical = 6.dp)) {
+            FilterChip(selected = hideHigh, onClick = { hideHigh = !hideHigh }, label = { Text("Hide high risk") })
+        }
+        Box(Modifier.weight(1f)) {
+            val list = pools
+            when {
+                error != null -> ErrorBox(error!!, onRetry = { reload++ })
+                list == null -> Loading("Scoring ${if (kind == "new") "new pools" else "trending pools"}…")
+                else -> {
+                    val shown = if (hideHigh) list.filter { it.level != "high" } else list
+                    val hidden = list.size - shown.size
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (hidden > 0) item { Caption("$hidden high-risk ${if (hidden == 1) "token is" else "tokens are"} hidden.", Modifier.padding(bottom = 4.dp)) }
+                        items(shown, key = { it.mint + kind }) { p -> RadarRow(p) { onOpen(p.mint) } }
+                        if (shown.isEmpty()) item { Caption("Nothing to show. Turn off \"Hide high risk\" to see everything.") }
+                        item { AttributionLine(attribution) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RadarRow(p: RadarPool, onClick: () -> Unit) {
+    SectionCard(Modifier.clickable(onClick = onClick)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TokenAvatar(p.imageUrl, p.symbol, 40.dp)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(p.symbol?.let { "$$it" } ?: "?", fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Spacer(Modifier.width(8.dp))
+                    RiskDot(p.level, 8.dp)
+                }
+                Text(
+                    p.headline ?: riskLabel(p.level), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                Caption("Liq ${Fmt.usd(p.liquidityUsd)} · Vol ${Fmt.usd(p.volume24hUsd)} · ${Fmt.age(p.ageHours)} old")
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                Text(Fmt.usd(p.priceUsd), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                Text(Fmt.pct(p.change24hPct), color = changeColor(p.change24hPct), style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+}

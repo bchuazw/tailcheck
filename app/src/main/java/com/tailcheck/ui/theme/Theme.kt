@@ -1,0 +1,52 @@
+package com.tailcheck.ui.theme
+
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+
+private val Dark = darkColorScheme(
+    primary = Mint,
+    onPrimary = Ink,
+    primaryContainer = MintDeep,
+    onPrimaryContainer = TextHi,
+    secondary = Mint,
+    background = Ink,
+    onBackground = TextHi,
+    surface = Panel,
+    onSurface = TextHi,
+    surfaceVariant = PanelHigh,
+    onSurfaceVariant = TextMid,
+    surfaceContainer = Panel,
+    surfaceContainerHigh = PanelHigh,
+    surfaceContainerHighest = PanelHigh,
+    surfaceContainerLow = Panel,
+    outline = Line,
+    outlineVariant = Line,
+    error = RiskHigh,
+)
+
+private val Light = lightColorScheme(
+    primary = MintDeep,
+    onPrimary = LightPanel,
+    primaryContainer = Mint,
+    onPrimaryContainer = Ink,
+    secondary = MintDeep,
+    background = LightBg,
+    onBackground = LightText,
+    surface = LightPanel,
+    onSurface = LightText,
+    surfaceVariant = LightBg,
+    onSurfaceVariant = LightMid,
+    surfaceContainer = LightPanel,
+    surfaceContainerHigh = LightBg,
+    surfaceContainerLow = LightPanel,
+    outline = LightLine,
+    outlineVariant = LightLine,
+)
+
+@Composable
+fun TailcheckTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
+    MaterialTheme(colorScheme = if (darkTheme) Dark else Light, typography = Typography, content = content)
+}

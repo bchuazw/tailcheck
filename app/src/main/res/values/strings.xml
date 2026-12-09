@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Tailcheck</string>
+    <string name="widget_desc">Your watched Solana tokens with price, 24h change and risk</string>
+</resources>
