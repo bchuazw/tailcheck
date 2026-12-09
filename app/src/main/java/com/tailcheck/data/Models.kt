@@ -4,7 +4,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 
 @Serializable
-data class Attribution(val text: String = "Data provided by CoinGecko", val url: String = "https://www.coingecko.com")
+data class Attribution(val text: String = "Powered by CoinGecko API", val url: String = "https://www.coingecko.com/en/api")
 
 @Serializable
 data class Reason(

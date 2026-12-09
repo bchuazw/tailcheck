@@ -193,6 +193,12 @@ private fun AlertSettingsDialog(item: WatchItem, onDismiss: () -> Unit, onSave: 
                     Text("New red flags (minting, freezing, risk up)", Modifier.weight(1f))
                     Switch(checked = risk, onCheckedChange = { risk = it })
                 }
+                val ctx = LocalContext.current
+                TextButton(onClick = {
+                    AlertWorker.notify(ctx, com.tailcheck.data.AlertEvent(item.mint, item.symbol,
+                        "Test alert: $" + (item.symbol ?: "token") + " at " + Fmt.usd(item.lastPrice),
+                        "Alerts for this token are working. Tap to open the latest risk check."))
+                }) { Text("Send a test alert") }
             }
         },
         confirmButton = {

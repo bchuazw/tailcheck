@@ -73,8 +73,9 @@ object Fmt {
         return "0.0$sub" + frac.drop(zeros).take(4)
     }
 
-    fun pct(v: Double?, signed: Boolean = true): String = when (v) {
-        null -> "—"
+    fun pct(v: Double?, signed: Boolean = true): String = when {
+        v == null -> "—"
+        abs(v) < 0.05 -> "0.0%"
         else -> (if (signed && v > 0) "+" else "") + String.format(Locale.US, if (abs(v) >= 100) "%.0f%%" else "%.1f%%", v)
     }
 
@@ -233,7 +234,7 @@ fun AttributionLine(a: Attribution?, modifier: Modifier = Modifier) {
     val uri = LocalUriHandler.current
     val attr = a ?: Attribution()
     Text(
-        attr.text.ifBlank { "Data provided by CoinGecko" },
+        attr.text.ifBlank { "Powered by CoinGecko API" },
         modifier = modifier
             .fillMaxWidth()
             .clickable { runCatching { uri.openUri(attr.url) } }
