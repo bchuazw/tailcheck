@@ -58,6 +58,20 @@ async function readJson(req: Request): Promise<unknown> {
   }
 }
 
+const ASSET_LINKS = [
+  {
+    relation: ['delegate_permission/common.handle_all_urls', 'delegate_permission/common.get_login_creds'],
+    target: {
+      namespace: 'android_app',
+      package_name: 'com.tailcheck',
+      sha256_cert_fingerprints: [
+        '67:B4:06:1E:B0:68:D5:16:B9:71:44:11:0A:3E:5F:A5:B3:12:51:BE:EA:24:94:31:51:24:C3:CA:4C:99:45:B2',
+        'F7:BC:16:A5:CA:3F:68:78:3E:61:94:E0:C6:F0:D7:FC:EB:47:36:83:47:18:80:28:9B:31:43:EC:3D:84:D9:5F',
+      ],
+    },
+  },
+];
+
 const CACHE_HDR = (sec: number) => ({ 'cache-control': `public, max-age=${sec}` });
 
 async function route(req: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
@@ -67,6 +81,15 @@ async function route(req: Request, env: Env, ctx?: ExecutionContext): Promise<Re
   const m = req.method;
 
   if (m === 'OPTIONS') return corsPreflight();
+
+  // Digital Asset Links: lets Solana wallets verify that requests naming this domain really come
+  // from the Tailcheck app (release and debug signing keys).
+  if (path === '/.well-known/assetlinks.json') {
+    return new Response(JSON.stringify(ASSET_LINKS), { headers: { 'content-type': 'application/json', ...CACHE_HDR(3600) } });
+  }
+  if (path === '/icon.png' || path === '/favicon.ico') {
+    return Response.redirect('https://raw.githubusercontent.com/bchuazw/tailcheck/main/docs/icon.png', 302);
+  }
 
   if (path === '/' || path === '/v1/health') {
     if (m !== 'GET') throw new HttpError(405, 'method_not_allowed', 'Use GET.');

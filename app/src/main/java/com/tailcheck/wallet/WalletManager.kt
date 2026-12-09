@@ -9,6 +9,9 @@ import com.solanamobile.seekerconnect.SeekerConnect
 import com.solanamobile.seekerconnect.SeekerConnectConfig
 import com.solanamobile.seekerconnect.SeekerConnectException
 import com.solanamobile.seekerconnect.SeekerSignAndSendOptions
+import com.solanamobile.seekerconnect.SeekerSignInPayload
+import java.time.Instant
+import java.util.UUID
 import com.solanamobile.seekerconnect.android.MwaSeekerLink
 import com.solanamobile.seekerconnect.android.SharedPreferencesAuthorizationCache
 import com.solanamobile.seekerconnect.compose.SeekerConnectDialogState
@@ -25,6 +28,10 @@ class WalletManager(private val app: Application) {
     val dialogs = SeekerConnectDialogState()
 
     private val _address = MutableStateFlow<String?>(null)
+
+    /** Set when the user proved ownership with Sign In With Solana in this session. */
+    private val _verified = MutableStateFlow(false)
+    val verified: StateFlow<Boolean> = _verified.asStateFlow()
     val address: StateFlow<String?> = _address.asStateFlow()
 
     private var cluster = "mainnet"
@@ -52,15 +59,38 @@ class WalletManager(private val app: Application) {
         _address.value = runCatching { connect.restore()?.accounts?.firstOrNull()?.address }.getOrNull()
     }
 
+    /**
+     * Connects with Sign In With Solana: one wallet prompt that both authorizes the app and signs a
+     * human-readable "prove you own this wallet" message (no transaction, no fee). Falls back to a
+     * plain connect for wallets without sign-in support.
+     */
     suspend fun connect(host: ComponentActivity): String {
-        val auth = connect.connect(host)
-        val a = auth.accounts.first().address
+        val domain = java.net.URI(BuildConfig.API_BASE).host
+        val payload = SeekerSignInPayload(
+            domain = domain,
+            statement = "Sign in to Tailcheck to prove you own this wallet. This is free and sends no transaction.",
+            uri = BuildConfig.API_BASE,
+            version = "1",
+            chainId = "solana:$cluster",
+            nonce = UUID.randomUUID().toString().replace("-", "").take(16),
+            issuedAt = Instant.now().toString(),
+        )
+        val a = try {
+            val res = connect.signIn(host, payload)
+            _verified.value = res.signature.isNotEmpty()
+            res.address
+        } catch (e: SeekerConnectException) {
+            if (e.code == SeekerConnectException.Code.AUTHORIZATION_DECLINED || e.code == SeekerConnectException.Code.CANCELLED) throw e
+            _verified.value = false
+            connect.connect(host).accounts.first().address
+        }
         _address.value = a
         return a
     }
 
     suspend fun disconnect() {
         runCatching { connect.disconnect() }
+        _verified.value = false
         _address.value = null
     }
 

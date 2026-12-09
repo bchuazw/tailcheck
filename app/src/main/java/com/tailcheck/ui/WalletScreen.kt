@@ -79,6 +79,7 @@ fun WalletScreen(onOpen: (String) -> Unit) {
     val app = TailcheckApp.instance
     val scope = rememberCoroutineScope()
     val address by app.wallet.address.collectAsState()
+    val verified by app.wallet.verified.collectAsState()
     val cluster by app.store.cluster.collectAsState(initial = "mainnet")
     var report by remember { mutableStateOf<WalletReport?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -162,6 +163,7 @@ fun WalletScreen(onOpen: (String) -> Unit) {
                             Text((if (address == null) "Viewing " else "") + Extract.short(shown!!), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(Fmt.usd(r?.totalUsd), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                             Caption("${Fmt.sol(r?.sol)} · ${r?.tokens?.size ?: 0} tokens")
+                            if (address != null && verified) Text("✓ Ownership verified by signature", color = Mint, style = MaterialTheme.typography.labelMedium)
                         }
                         if (r?.seekerGenesis == true) {
                             Row(
@@ -170,7 +172,7 @@ fun WalletScreen(onOpen: (String) -> Unit) {
                             ) {
                                 Icon(Icons.Filled.Verified, null, tint = Mint, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("Seeker", color = Mint, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                                Text(if (verified && address != null) "Seeker verified" else "Seeker", color = Mint, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
