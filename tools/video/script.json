@@ -1,0 +1,70 @@
+{
+ "beats": [
+  {
+   "id": "b01-hook",
+   "title": "Check before you buy",
+   "caption": "Thousands of new Solana tokens launch every day.\nMost are gone within days.",
+   "narration": "Thousands of new tokens launch on Solana every day, and most are gone within days. On your phone, all you usually get is a link in a group chat. Tailcheck checks it before you buy."
+  },
+  {
+   "id": "b02-verdict",
+   "title": "A verdict in plain language",
+   "caption": "Share any link to Tailcheck.\nCoinGecko on-chain data, explained.",
+   "narration": "Share the link to Tailcheck, and in seconds you get a plain-language verdict built from CoinGecko's on-chain data. Almost no liquidity. Minutes old. A fresh launchpad token. High risk, and the phone buzzes to warn you."
+  },
+  {
+   "id": "b03-fair",
+   "title": "Fair to real projects",
+   "caption": "Seeker's SKR keeps mint authority for emissions:\nexplained as a note, not a red flag.",
+   "narration": "It is fair to real projects too. Seeker's own token keeps its mint authority for planned emissions, so Tailcheck explains it as a note instead of a red flag, next to the chart, liquidity and holder data."
+  },
+  {
+   "id": "b04-scan",
+   "title": "Scan, paste, share, select",
+   "caption": "Camera QR, QR from a screenshot, paste,\nshare sheet or text selection.",
+   "narration": "Scan a QR code with the camera or from a screenshot, paste an address, or select any text and tap Check with Tailcheck. It understands pump fun, DexScreener, Birdeye, Jupiter and Solana Pay links."
+  },
+  {
+   "id": "b05-share",
+   "title": "Share the red flags",
+   "caption": "Verdict cards for your group chat.",
+   "narration": "One tap turns the verdict into an image, so your group chat sees the red flags too."
+  },
+  {
+   "id": "b06-radar",
+   "title": "Radar",
+   "caption": "Trending and brand-new pools,\nalready risk-checked.",
+   "narration": "Radar shows what is moving on Solana right now. Trending and brand-new pools, already risk-checked, with the high-risk ones hidden."
+  },
+  {
+   "id": "b07-watch",
+   "title": "Alerts in your pocket",
+   "caption": "Price swings, liquidity pulls, minting back on.\nWidget and Quick Settings tile.",
+   "narration": "Watch a token, and Tailcheck checks it every fifteen minutes in the background. You get a push alert when the price swings, liquidity is pulled, or minting turns back on. There is a home screen widget, and a Quick Settings tile to scan from anywhere."
+  },
+  {
+   "id": "b08-wallet",
+   "title": "Any wallet, risk-checked",
+   "caption": "Paste any address (shown: a public wallet, read-only).\nEvery holding gets a verdict.",
+   "narration": "Paste any wallet address, or connect your own, and Tailcheck rates everything it holds, flagging the risky tokens to watch."
+  },
+  {
+   "id": "b09-reclaim",
+   "title": "Sign in, then reclaim SOL",
+   "caption": "Sign In With Solana: one free signature.\nEmpty token accounts return their rent in one approval.",
+   "narration": "Connect with Sign In With Solana. One free signature, no transaction. Tailcheck then finds empty token accounts, each locking about two thousandths of a SOL, and one approval in your wallet sends it back."
+  },
+  {
+   "id": "b10-built",
+   "title": "How it's built",
+   "caption": "Kotlin + Jetpack Compose · Seeker Connect (MWA)\nCloudflare proxy: no API key in the APK\nCoinGecko on-chain API · 50 verdict tests",
+   "narration": "Under the hood, it is a native Kotlin app on Seeker Connect and Mobile Wallet Adapter, with a small proxy so the CoinGecko key never ships in the app. Fifty tests keep the verdicts honest."
+  },
+  {
+   "id": "b11-close",
+   "title": "Tailcheck",
+   "caption": "Know what you're buying.\ngithub.com/bchuazw/tailcheck",
+   "narration": "Tailcheck. Know what you're buying."
+  }
+ ]
+}

@@ -88,7 +88,7 @@ fun TokenScreen(mint: String, onBack: () -> Unit) {
     var loading by remember { mutableStateOf(true) }
     var reloadKey by remember { mutableStateOf(0) }
     val watch by store.watchlist.collectAsState(initial = emptyList())
-    val watching = watch.any { it.mint == mint }
+    val watching = watch.any { it.mint == (report?.mint ?: mint) }
 
     LaunchedEffect(mint, reloadKey) {
         loading = true; error = null

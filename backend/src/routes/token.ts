@@ -1,7 +1,7 @@
 // GET /v1/token/{mint}: full token check with verdict and 1-day chart.
 
 import { cached, store } from '../cache';
-import { cg, Json } from '../coingecko';
+import { cg, cgFetch, Json } from '../coingecko';
 import { attribution, Env, HttpError, num, round } from '../http';
 import { chartPoints, holdersChange, parseInfo, parseTokenMarket } from '../market';
 import { getMultipleAccounts } from '../rpc';
@@ -140,6 +140,33 @@ export async function getToken(env: Env, mint: string, ctx?: ExecutionContext): 
     },
     ctx,
   );
-  if (body?.notFound) throw new HttpError(404, 'token_not_found', 'CoinGecko has no data for this token on Solana.');
+  if (body?.notFound) {
+    // People often share pool links (GeckoTerminal, DexScreener pairs). Resolve a pool address to its token.
+    const token = await poolToken(env, mint);
+    if (token && token !== mint) return { ...(await getToken(env, token, ctx)), resolvedFrom: { pool: mint } };
+    throw new HttpError(404, 'token_not_found', 'CoinGecko has no data for this token on Solana.');
+  }
   return body;
+}
+
+const QUOTES = new Set([
+  'So11111111111111111111111111111111111111112', // wSOL
+  'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v', // USDC
+  'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB', // USDT
+]);
+
+/** The traded token of a Solana pool address (the side that is not SOL/USDC/USDT), or null. */
+async function poolToken(env: Env, pool: string): Promise<string | null> {
+  try {
+    const p = await cached(`pooltok:${pool}`, 3600, async () => (await cgFetch(env, `/onchain/networks/solana/pools/${pool}`)) ?? { none: true });
+    const rel = p?.data?.relationships;
+    const id = (x: any): string | null => (typeof x?.data?.id === 'string' ? x.data.id.replace(/^solana_/, '') : null);
+    const base = id(rel?.base_token);
+    const quote = id(rel?.quote_token);
+    if (base && !QUOTES.has(base)) return base;
+    if (quote && !QUOTES.has(quote)) return quote;
+    return base;
+  } catch {
+    return null;
+  }
 }

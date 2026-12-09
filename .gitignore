@@ -20,3 +20,4 @@ backend/.dev.vars
 backend/.wrangler
 *.keypair.json
 release/
+tools/video/out/
