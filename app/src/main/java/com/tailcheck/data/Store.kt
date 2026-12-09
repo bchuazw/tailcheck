@@ -73,6 +73,8 @@ class Store(private val context: Context) {
     private val kCluster = stringPreferencesKey("cluster")
     private val kOnboarded = stringPreferencesKey("onboarded")
     private val kTileAdded = stringPreferencesKey("tile_added")
+    private val kLearnSeen = stringPreferencesKey("learn_seen")
+    private val kChecks = stringPreferencesKey("checks")
 
     private val watchSer = ListSerializer(WatchItem.serializer())
     private val recentSer = ListSerializer(RecentCheck.serializer())
@@ -88,6 +90,8 @@ class Store(private val context: Context) {
     val onboarded: Flow<Boolean> = ds.data.map { it[kOnboarded] == "1" }
     /** The Quick Settings tile was added (or reported as already added) through the in-app request. */
     val tileAdded: Flow<Boolean> = ds.data.map { it[kTileAdded] == "1" }
+    /** Show the "New to crypto? Start here" card: hidden once the guide was opened or after 3 checks. */
+    val showBeginnerCard: Flow<Boolean> = ds.data.map { it[kLearnSeen] != "1" && (it[kChecks]?.toIntOrNull() ?: 0) < 3 }
 
     suspend fun watchNow(): List<WatchItem> = watchlist.first()
 
@@ -116,7 +120,10 @@ class Store(private val context: Context) {
     suspend fun restoreWatch(item: WatchItem) = updateWatch { list -> if (list.any { it.mint == item.mint }) list else list + item }
 
     suspend fun addRecent(r: TokenReport) = ds.edit {
-        val list = it.list(kRecent, recentSer).filterNot { c -> c.mint == r.mint }
+        val all = it.list(kRecent, recentSer)
+        // Counts checks for the beginner card; a refresh of the latest check isn't a new one.
+        if (all.firstOrNull()?.mint != r.mint) it[kChecks] = ((it[kChecks]?.toIntOrNull() ?: 0) + 1).toString()
+        val list = all.filterNot { c -> c.mint == r.mint }
         val item = RecentCheck(r.mint, r.symbol, r.name, r.imageUrl, r.verdict.level, r.verdict.headline, young = r.isYoungLowRisk())
         it[kRecent] = Api.json.encodeToString(recentSer, (listOf(item) + list).take(20))
     }
@@ -130,4 +137,5 @@ class Store(private val context: Context) {
     suspend fun setCluster(c: String) = ds.edit { it[kCluster] = c }
     suspend fun setOnboarded() = ds.edit { it[kOnboarded] = "1" }
     suspend fun setTileAdded() = ds.edit { it[kTileAdded] = "1" }
+    suspend fun setLearnSeen() = ds.edit { it[kLearnSeen] = "1" }
 }

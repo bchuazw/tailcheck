@@ -30,7 +30,9 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -60,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.tailcheck.TailcheckApp
 import com.tailcheck.data.AlertEvent
+import com.tailcheck.data.Api
 import com.tailcheck.data.ApiException
 import com.tailcheck.data.WatchItem
 import com.tailcheck.data.attempt
@@ -78,6 +81,7 @@ fun WatchScreen(onOpen: (String) -> Unit) {
     val alerts by store.alerts.collectAsState(initial = emptyList())
     var refreshing by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<WatchItem?>(null) }
+    var addingExample by remember { mutableStateOf(false) }
     var notifOk by remember {
         mutableStateOf(Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
     }
@@ -121,7 +125,27 @@ fun WatchScreen(onOpen: (String) -> Unit) {
                     Spacer(Modifier.height(24.dp))
                     SectionCard {
                         Text("Nothing watched yet", fontWeight = FontWeight.SemiBold)
-                        Caption("Check any token and tap \"Watch & alert\". Tokens you hold can be added from the Wallet tab.")
+                        Spacer(Modifier.height(4.dp))
+                        Caption("Watching a token means Tailcheck re-checks it for you every 15 minutes and sends a notification if its price swings, the money behind it is pulled out, or new red flags appear. You don't need to own it.")
+                        Spacer(Modifier.height(4.dp))
+                        Caption("To watch a token, check it and tap \"Watch & alert\". Tokens you hold can be added from the Wallet tab.")
+                        Spacer(Modifier.height(12.dp))
+                        Button(onClick = {
+                            scope.launch {
+                                addingExample = true
+                                attempt { Api.token(EXAMPLE_MINT) }
+                                    .onSuccess { store.addWatch(it) }
+                                    .onFailure { toast(ctx, (it as? ApiException)?.message ?: "Couldn't add the example. Try again.") }
+                                addingExample = false
+                            }
+                        }, enabled = !addingExample) {
+                            if (addingExample) {
+                                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+                                Spacer(Modifier.width(8.dp))
+                            }
+                            Text("Watch BONK as an example")
+                        }
+                        Caption("You can stop watching it any time.", Modifier.padding(top = 6.dp))
                     }
                 }
             }
@@ -141,7 +165,7 @@ fun WatchScreen(onOpen: (String) -> Unit) {
                             }
                             val since = if (w.addedPrice != null && w.lastPrice != null && w.addedPrice > 0) (w.lastPrice / w.addedPrice - 1) * 100 else null
                             Caption(
-                                "Liq ${Fmt.value(w.lastLiquidity)}" + (since?.let { " · ${Fmt.pct(it)} since added" } ?: ""),
+                                "Liquidity ${Fmt.value(w.lastLiquidity)}" + (since?.let { " · ${Fmt.pct(it)} since added" } ?: ""),
                                 maxLines = 1,
                             )
                         }
@@ -216,6 +240,9 @@ private fun sendTestAlert(ctx: Context, item: WatchItem) {
         "Test alert: $" + (item.symbol ?: "token") + " at " + Fmt.usd(item.lastPrice),
         "Alerts for this token are working. Tap to open the latest risk check."))
 }
+
+/** BONK, a long-established Solana memecoin: a safe example to watch. */
+private const val EXAMPLE_MINT = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263"
 
 private val PRICE_STEPS = listOf(0, 10, 20, 50)
 private val LIQUIDITY_STEPS = listOf(0, 20, 30, 50)

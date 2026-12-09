@@ -39,7 +39,8 @@ object ShareCard {
             append("${riskLabel(r.verdict.level, r.isYoungLowRisk())}: ${displayName(r)}")
             shareDetail(r)?.let { append(" — ").append(it.replaceFirstChar { c -> c.lowercaseChar() }) }
             append(" · checked with Tailcheck\n")
-            append(r.mint).append(" · data: CoinGecko")
+            append("What this means: ").append(whatThisMeans(r.verdict.level, r.isYoungLowRisk())).append("\n")
+            append(r.mint).append(" · data: CoinGecko · not financial advice")
         }
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "image/png"
@@ -109,7 +110,7 @@ object ShareCard {
             y = drawWrapped(c, fixPlurals(reason.title), body, 160f, y, w - 280) + 18f
         }
 
-        c.drawText("Liquidity ${Fmt.value(r.liquidityUsd)}   ·   Holders ${Fmt.count(r.holders?.count)}   ·   Pool ${Fmt.age(r.pool?.ageHours)}", 60f, 1200f, mid)
+        c.drawText("Liquidity ${Fmt.value(r.liquidityUsd)}   ·   Holders ${Fmt.count(r.holders?.count)}   ·   Age ${Fmt.age(r.pool?.ageHours)}", 60f, 1200f, mid)
         c.drawText(Extract.short(r.mint) + "   ·   Powered by CoinGecko API   ·   Not advice", 60f, 1270f, mid)
         return bmp
     }

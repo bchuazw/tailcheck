@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -319,7 +320,10 @@ fun SectionCard(
     }
 }
 
-/** A small stat. A missing value ("—") reads as "Not available" instead of a lone dash. */
+/**
+ * A small stat. A missing value ("—") reads as "Not available" instead of a lone dash.
+ * [term]: a glossary key; the whole tile then opens its plain-English explanation.
+ */
 @Composable
 fun StatTile(
     label: String,
@@ -327,15 +331,27 @@ fun StatTile(
     modifier: Modifier = Modifier,
     valueColor: Color = Color.Unspecified,
     hint: String? = null,
+    term: String? = null,
     extra: (@Composable () -> Unit)? = null,
 ) {
+    val explained = term?.let { Glossary.get(it) }
+    val explain = LocalExplain.current
     Column(
         modifier
             .clip(RoundedCornerShape(14.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant)
+            .then(if (explained != null) Modifier.clickable(onClickLabel = "Explain ${explained.title}") { explain(explained.key) } else Modifier)
             .padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
-        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            if (explained != null) {
+                Spacer(Modifier.width(4.dp))
+                Icon(Icons.Outlined.Info, "Explain ${explained.title}", tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(13.dp))
+            }
+        }
         Spacer(Modifier.height(2.dp))
         if (value == "—") {
             Text("Not available", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,

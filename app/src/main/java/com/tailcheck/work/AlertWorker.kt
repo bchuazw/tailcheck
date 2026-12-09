@@ -95,7 +95,7 @@ class AlertWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
                 val drop = (1 - liq / baseLiq) * 100
                 if (drop >= item.liquidityPct) {
                     events += AlertEvent(item.mint, item.symbol, "$sym liquidity fell ${"%.0f".format(drop)}%",
-                        "Liquidity is now \$${"%,.0f".format(liq)}. A fast drop can mean the pool is being pulled. Selling may get harder.")
+                        "Liquidity is now \$${"%,.0f".format(liq)}. A fast drop can mean the money behind it is being pulled out. Selling may get harder.")
                     baseLiq = liq
                 } else if (liq > baseLiq) baseLiq = liq
             }
@@ -103,7 +103,7 @@ class AlertWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
                 if (t.mintAuthority == true && item.lastMintAuthority == false)
                     events += AlertEvent(item.mint, item.symbol, "$sym: minting turned back on", "Someone can now create new $sym tokens. That can dilute your holding.")
                 if (t.freezeAuthority == true && item.lastFreezeAuthority == false)
-                    events += AlertEvent(item.mint, item.symbol, "$sym: freeze authority is active", "The creator can freeze holders' tokens so they can't be sold.")
+                    events += AlertEvent(item.mint, item.symbol, "$sym: tokens can now be frozen", "The creator can freeze holders' tokens so they can't be sold.")
                 val was = rank[item.lastLevel]; val now = rank[t.level]
                 // A "lite" level and a "full" level aren't comparable, so only alert within the same source.
                 if (was != null && now != null && now > was && item.lastLevelSource == t.levelSource)

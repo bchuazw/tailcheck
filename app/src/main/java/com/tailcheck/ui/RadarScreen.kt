@@ -84,11 +84,11 @@ fun RadarScreen(onOpen: (String) -> Unit) {
         }
         Spacer(Modifier.height(10.dp))
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            listOf("trending" to "Trending", "new" to "New pools").forEachIndexed { i, (k, label) ->
+            listOf("trending" to "Trending", "new" to "Just launched").forEachIndexed { i, (k, label) ->
                 SegmentedButton(selected = kind == k, onClick = { kind = k }, shape = SegmentedButtonDefaults.itemShape(i, 2)) { Text(label) }
             }
         }
-        Row(Modifier.padding(vertical = 6.dp)) {
+        Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             FilterChip(
                 selected = hideHigh, onClick = { hideHigh = !hideHigh }, label = { Text("Hide high risk") },
                 leadingIcon = if (hideHigh) {
@@ -96,17 +96,22 @@ fun RadarScreen(onOpen: (String) -> Unit) {
                 } else null,
             )
         }
+        Caption(
+            if (hideHigh) "New tokens launch every minute. Most are high risk — that's why they're hidden."
+            else "New tokens launch every minute. Most are high risk, so read each verdict before you buy.",
+            Modifier.padding(bottom = 6.dp),
+        )
         PullToRefreshBox(isRefreshing = refreshing, onRefresh = { refreshing = true; reload++ }, modifier = Modifier.weight(1f)) {
             val list = pools
             when {
                 error != null -> ErrorBox(error!!, onRetry = { reload++ })
-                list == null -> Loading("Scoring ${if (kind == "new") "new pools" else "trending pools"}…")
+                list == null -> Loading("Checking ${if (kind == "new") "just-launched tokens" else "trending tokens"}…")
                 else -> {
                     val shown = if (hideHigh) list.filter { it.level != "high" } else list
                     val hidden = list.size - shown.size
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (hidden > 0) item {
-                            val what = if (kind == "new") "new pools" else "trending pools"
+                            val what = if (kind == "new") "just-launched tokens" else "trending tokens"
                             SectionCard {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(Icons.Filled.Warning, null, tint = riskColor("high"), modifier = Modifier.size(20.dp))
@@ -151,7 +156,7 @@ private fun RadarRow(p: RadarPool, onClick: () -> Unit) {
                     if (young) YOUNG_SUBLINE else fixPlurals(headlineDetail(p.headline) ?: riskLabel(p.level)), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
-                Caption("Liq ${Fmt.value(p.liquidityUsd)} · Vol ${Fmt.value(p.volume24hUsd)} · ${Fmt.age(p.ageHours)} old")
+                Caption("Liquidity ${Fmt.value(p.liquidityUsd)} · ${Fmt.value(p.volume24hUsd)} traded · ${Fmt.age(p.ageHours)} old", maxLines = 2)
             }
             Column(horizontalAlignment = Alignment.End) {
                 Text(Fmt.usd(p.priceUsd), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)

@@ -36,6 +36,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -64,6 +65,8 @@ import com.tailcheck.ui.AboutScreen
 import com.tailcheck.ui.Caption
 import com.tailcheck.ui.CheckRequest
 import com.tailcheck.ui.CheckScreen
+import com.tailcheck.ui.ExplainHost
+import com.tailcheck.ui.LearnScreen
 import com.tailcheck.ui.NO_ADDRESS_IN_CLIPBOARD
 import com.tailcheck.ui.RadarScreen
 import com.tailcheck.ui.ScanScreen
@@ -97,7 +100,11 @@ class MainActivity : ComponentActivity() {
                 val scope = rememberCoroutineScope()
                 when (onboarded) {
                     null -> Unit
-                    false -> Onboarding { scope.launch { app.store.setOnboarded() } }
+                    false -> Onboarding(
+                        onDone = { scope.launch { app.store.setOnboarded() } },
+                        // The guide opens over the Check tab, so back from it lands there.
+                        onLearn = { pending.value = "learn"; scope.launch { app.store.setOnboarded() } },
+                    )
                     true -> AppRoot(pending.value, external = { pendingExternal }, onLeave = { finish() }) { pending.value = null }
                 }
                 SeekerConnectDialogs(app.wallet.dialogs)
@@ -184,6 +191,7 @@ private fun AppRoot(pending: String?, external: () -> Boolean, onLeave: () -> Un
                     WalletLookupRequest.address.value = pending.removePrefix("wallet/")
                     go(nav, "wallet")
                 }
+                pending == "learn" -> nav.navigate("learn") { popUpTo(nav.graph.findStartDestination().id); launchSingleTop = true }
                 else -> go(nav, pending)
             }
             consumed()
@@ -192,6 +200,7 @@ private fun AppRoot(pending: String?, external: () -> Boolean, onLeave: () -> Un
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route
     val leaveApp = externalEntry != null && entry?.id == externalEntry
+    ExplainHost(onSeeAll = { nav.navigate("learn/terms") { launchSingleTop = true } }) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
@@ -210,10 +219,14 @@ private fun AppRoot(pending: String?, external: () -> Boolean, onLeave: () -> Un
         Box(Modifier.padding(pad)) {
             val open: (String) -> Unit = { m -> nav.navigate("token/$m") }
             NavHost(nav, startDestination = "check") {
+                val learn = { nav.navigate("learn") { launchSingleTop = true } }
                 composable("check") {
-                    CheckScreen(onOpen = open, onScan = { nav.navigate("scan") }, onAbout = { nav.navigate("about") }, onWatchlist = { go(nav, "watch") })
+                    CheckScreen(onOpen = open, onScan = { nav.navigate("scan") }, onAbout = { nav.navigate("about") }, onWatchlist = { go(nav, "watch") },
+                        onLearn = learn)
                 }
-                composable("about") { AboutScreen(onBack = { nav.popBackStack() }) }
+                composable("about") { AboutScreen(onBack = { nav.popBackStack() }, onLearn = learn) }
+                composable("learn") { LearnScreen(onBack = { if (!nav.popBackStack()) go(nav, "check") }) }
+                composable("learn/terms") { LearnScreen(onBack = { if (!nav.popBackStack()) go(nav, "check") }, startAtTerms = true) }
                 composable("radar") { RadarScreen(onOpen = open) }
                 composable("watch") { WatchScreen(onOpen = open) }
                 composable("wallet") { WalletScreen(onOpen = open) }
@@ -237,6 +250,7 @@ private fun AppRoot(pending: String?, external: () -> Boolean, onLeave: () -> Un
             BackHandler(enabled = leaveApp) { externalEntry = null; onLeave() }
         }
     }
+    }
 }
 
 /**
@@ -255,7 +269,7 @@ private fun go(nav: NavHostController, route: String) {
 }
 
 @Composable
-private fun Onboarding(onDone: () -> Unit) {
+private fun Onboarding(onDone: () -> Unit, onLearn: () -> Unit) {
     // Centered when it fits; scrolls with large font sizes or small screens.
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding(), contentAlignment = Alignment.Center) {
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp)) {
@@ -267,13 +281,17 @@ private fun Onboarding(onDone: () -> Unit) {
         Text("Know what you're buying on Solana.", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(28.dp))
         Feature(Icons.Filled.QrCodeScanner, "Check any token in seconds", "Scan a QR, paste a link or share from any app. Get a plain-language risk verdict.")
-        Feature(Icons.Filled.NotificationsActive, "Alerts that reach your pocket", "Watch tokens and get notified when prices swing, liquidity is pulled or minting turns back on.")
-        Feature(Icons.Filled.Radar, "A radar that filters the junk", "Trending and brand-new Solana pools, already risk-checked.")
-        Feature(Icons.Filled.CleaningServices, "Clean up your wallet", "Spot risky holdings and reclaim SOL locked in empty or worthless token accounts.")
+        Feature(Icons.Filled.NotificationsActive, "Alerts that reach your pocket", "Watch tokens and get notified when prices swing, the money behind them is pulled out, or new red flags appear.")
+        Feature(Icons.Filled.Radar, "A radar that filters the junk", "Trending and brand-new Solana tokens, already risk-checked.")
+        Feature(Icons.Filled.CleaningServices, "Clean up your wallet", "Spot risky holdings and get back the small SOL deposits held by empty or worthless tokens.")
         Feature(Icons.Filled.Widgets, "Shortcuts outside the app", "Add the \"Check token\" Quick Settings tile to scan from anywhere, and a home-screen widget for your watchlist.")
         Spacer(Modifier.height(28.dp))
         Button(onClick = onDone, modifier = Modifier.fillMaxWidth().height(54.dp), shape = RoundedCornerShape(16.dp)) {
             Text("Get started", style = MaterialTheme.typography.titleMedium)
+        }
+        Spacer(Modifier.height(8.dp))
+        OutlinedButton(onClick = onLearn, modifier = Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(16.dp)) {
+            Text("New to crypto? 2-minute basics")
         }
         Spacer(Modifier.height(10.dp))
         Caption("Market data by CoinGecko. Tailcheck gives information, not financial advice.", Modifier.fillMaxWidth())

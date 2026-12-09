@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -396,7 +397,7 @@ private fun TokenBody(r: TokenReport, fetchedAt: Long?, onAbout: () -> Unit, onR
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f).padding(vertical = 6.dp),
                 )
-                TextButton(onClick = { runCatching { uri.openUri("https://www.geckoterminal.com/solana/pools/$pool") } }) { Text("View pool") }
+                TextButton(onClick = { runCatching { uri.openUri("https://www.geckoterminal.com/solana/pools/$pool") } }) { Text("View market") }
             }
         }
 
@@ -423,16 +424,19 @@ private fun TokenBody(r: TokenReport, fetchedAt: Long?, onAbout: () -> Unit, onR
         if (showMint || showFreeze || honeypot != null || r.token2022 != null) SectionCard {
             Text("Safety checks", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(8.dp))
-            if (showMint) CheckRow("Mint authority", r.mintAuthority?.let { !it }, "Revoked: no one can print more", "Active: the creator can print more tokens")
-            if (showFreeze) CheckRow("Freeze authority", r.freezeAuthority?.let { !it }, "Revoked: your tokens can't be frozen", "Active: the creator can freeze holders' tokens")
+            if (showMint) CheckRow("Can more be printed?", r.mintAuthority?.let { !it }, "No: no one can create more of this token",
+                "Yes: the creator can create more tokens, making yours worth less", term = "mint")
+            if (showFreeze) CheckRow("Can your tokens be frozen?", r.freezeAuthority?.let { !it }, "No: your tokens can't be frozen",
+                "Yes: the creator can freeze holders' tokens so they can't sell", term = "freeze")
             if (honeypot != null) CheckRow(
                 "Can buyers sell?", honeypot,
                 "Selling isn't blocked (honeypot check passed)",
                 "Selling may be blocked: CoinGecko's honeypot check (a test for tokens you can buy but not sell) failed",
+                term = "honeypot",
             )
             // Token-2022 tokens can carry extensions that trap holders; plain SPL tokens can't, so no rows for them.
             if (r.token2022 != null) {
-                if (traps.isEmpty()) CheckRow("Token-2022 extensions", true, "None that can take, freeze or tax your tokens", "")
+                if (traps.isEmpty()) CheckRow("Built-in token rules", true, "None that can take, freeze or tax your tokens", "", term = "extensions")
                 traps.forEach { TrapRow(it) }
             }
         }
@@ -442,17 +446,18 @@ private fun TokenBody(r: TokenReport, fetchedAt: Long?, onAbout: () -> Unit, onR
             Spacer(Modifier.height(8.dp))
             Grid(
                 listOf(
-                    Triple("Liquidity", Fmt.value(r.liquidityUsd), null),
-                    Triple("Market cap", Fmt.usd(r.marketCapUsd ?: r.fdvUsd), if (r.marketCapUsd == null && r.fdvUsd != null) "fully diluted" else null),
-                    Triple("Volume 24h", Fmt.value(r.volume24hUsd), null),
-                    Triple("Pool age", Fmt.age(r.pool?.ageHours), r.pool?.dex),
-                    Triple("Buys / sells 24h", r.trades24h?.let { "${it.buys ?: "—"} / ${it.sells ?: "—"}" } ?: "—",
+                    Stat("Liquidity", Fmt.value(r.liquidityUsd), null, "liquidity"),
+                    Stat("Market cap", Fmt.usd(r.marketCapUsd ?: r.fdvUsd), if (r.marketCapUsd == null && r.fdvUsd != null) "counting all tokens" else null, "marketcap"),
+                    Stat("Traded in 24h", Fmt.value(r.volume24hUsd), null, "activity"),
+                    Stat("Trading for", Fmt.age(r.pool?.ageHours), r.pool?.dex?.let { "on $it" }, "age"),
+                    Stat("Buys / sells 24h", r.trades24h?.let { "${it.buys ?: "—"} / ${it.sells ?: "—"}" } ?: "—",
                         r.trades24h?.let { t ->
                             if (t.buyers != null && t.sellers != null) plural(t.buyers, "buyer", "buyers") + " · " + plural(t.sellers, "seller", "sellers") else null
-                        }),
-                    Triple(
+                        }, "activity"),
+                    Stat(
                         "CoinGecko trust score", r.gtScore?.let { "${it.toInt()}/100" } ?: "—",
                         if (r.gtVerified == true) "verified" else if (r.gtScore != null) "higher is better" else null,
+                        "trustscore",
                     ),
                 )
             )
@@ -462,13 +467,14 @@ private fun TokenBody(r: TokenReport, fetchedAt: Long?, onAbout: () -> Unit, onR
             Text("Holders", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                StatTile("Holders", Fmt.count(r.holders?.count), Modifier.weight(1f), hint = r.holders?.change7dPct?.let { Fmt.pct(it) + " in 7 days" })
-                StatTile("Creator holds", Fmt.pct(r.devHoldingPct, signed = false), Modifier.weight(1f))
+                StatTile("Holders", Fmt.count(r.holders?.count), Modifier.weight(1f), hint = r.holders?.change7dPct?.let { Fmt.pct(it) + " in 7 days" },
+                    term = "holders")
+                StatTile("Creator holds", Fmt.pct(r.devHoldingPct, signed = false), Modifier.weight(1f), term = "creator")
             }
             Spacer(Modifier.height(8.dp))
             val top = r.holders?.top10Pct
             StatTile(
-                "Top 10 hold", Fmt.pct(top, signed = false), Modifier.fillMaxWidth(),
+                "Top 10 hold", Fmt.pct(top, signed = false), Modifier.fillMaxWidth(), term = "holders",
                 extra = top?.let { t ->
                     {
                         Spacer(Modifier.height(8.dp))
@@ -588,6 +594,15 @@ fun VerdictCard(r: TokenReport, onAbout: (() -> Unit)? = null, onRefresh: (() ->
             Spacer(Modifier.height(4.dp))
             Caption(scoreExplainer(v))
         }
+        Spacer(Modifier.height(10.dp))
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.6f))
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+        ) {
+            Text("What this means for you", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = c)
+            Spacer(Modifier.height(2.dp))
+            Text(whatThisMeans(v.level, young), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+        }
         if (onAbout != null) {
             TextButton(onClick = onAbout, contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp)) {
                 Icon(Icons.Outlined.Info, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
@@ -614,6 +629,7 @@ private fun ReasonRow(reason: Reason, onRefresh: (() -> Unit)? = null) {
             TextButton(onClick = onRefresh) { Text("Refresh") }
         }
         reason.points?.let { Spacer(Modifier.width(8.dp)); PointsText(it) }
+        Glossary.forReason(reason.code)?.let { ExplainButton(it, Modifier.offset(y = (-12).dp)) }
     }
 }
 
@@ -674,7 +690,7 @@ private fun trapRows(r: TokenReport): List<Trap> {
     fun sev(code: String, fallback: String) = r.verdict.reasons.firstOrNull { it.code == code }?.severity?.takeIf { it != "good" } ?: fallback
     val out = mutableListOf<Trap>()
     if (t.permanentDelegate != null) out += Trap(
-        "Permanent delegate", "The creator can move or burn tokens straight out of your wallet, at any time.", sev("PERMANENT_DELEGATE", "bad"),
+        "Creator can take your tokens", "The creator can move or destroy tokens straight out of your wallet, at any time.", sev("PERMANENT_DELEGATE", "bad"),
     )
     val bps = t.transferFeeBps
     if (bps != null && bps > 0) {
@@ -704,6 +720,7 @@ private fun TrapRow(t: Trap) {
             Text(t.label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
             Caption(t.text)
         }
+        ExplainButton("extensions")
     }
 }
 
@@ -731,11 +748,25 @@ private fun ExitCard(r: TokenReport) {
     var mineMsg by remember(r.mint, address) { mutableStateOf<String?>(null) }
     var mineBusy by remember(r.mint, address) { mutableStateOf(false) }
     SectionCard {
-        Text("Exit check", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-        Caption("Can you sell it? A live sell quote from Jupiter.")
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Exit check", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Caption("Can you get your money back out? A live sell quote from Jupiter, a popular trading app.")
+            }
+            ExplainButton("exit")
+        }
         Spacer(Modifier.height(8.dp))
         when {
-            q != null -> ExitQuoteLine("Selling $100", q, r)
+            q != null -> {
+                ExitQuoteLine("Selling $100", q, r)
+                if (q.routeFound != false && q.priceImpactPct != null) {
+                    val explain = LocalExplain.current
+                    TextButton(
+                        onClick = { explain("impact") },
+                        contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
+                    ) { Text("What's price impact?") }
+                }
+            }
             failed != null -> Row(verticalAlignment = Alignment.CenterVertically) {
                 Caption(failed!!, Modifier.weight(1f))
                 TextButton(onClick = { retry++ }) { Text("Retry") }
@@ -816,7 +847,7 @@ private fun ExitQuoteLine(what: String, q: ExitQuote, r: TokenReport) {
                 style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = c,
             )
             val route = q.routeLabel ?: q.routeLabels.firstOrNull()
-            Caption(listOfNotNull(route?.let { "Route: $it" }, q.effectiveLossPct?.takeIf { it > 0.05 }?.let { "you'd lose about ${impactPct(it)} vs the market price" })
+            Caption(listOfNotNull(route?.let { "Via $it" },q.effectiveLossPct?.takeIf { it > 0.05 }?.let { "you'd lose about ${impactPct(it)} vs the market price" })
                 .joinToString(" · ").replaceFirstChar { it.uppercaseChar() }.ifEmpty { "Quote from Jupiter" })
         }
     }
@@ -837,7 +868,9 @@ private fun impactPct(v: Double): String = when {
 }
 
 @Composable
-private fun CheckRow(label: String, ok: Boolean?, okText: String, badText: String, unknownText: String = "Unknown: no data yet") {
+private fun CheckRow(
+    label: String, ok: Boolean?, okText: String, badText: String, unknownText: String = "Unknown: no data yet", term: String? = null,
+) {
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         val (icon, tint) = when (ok) {
             true -> Icons.Filled.CheckCircle to riskColor("low")
@@ -850,14 +883,18 @@ private fun CheckRow(label: String, ok: Boolean?, okText: String, badText: Strin
             Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
             Caption(when (ok) { true -> okText; false -> badText; null -> unknownText })
         }
+        term?.let { ExplainButton(it) }
     }
 }
 
+/** A market stat tile: label, value, optional hint and the glossary term that explains it. */
+private data class Stat(val label: String, val value: String, val hint: String?, val term: String?)
+
 @Composable
-private fun Grid(items: List<Triple<String, String, String?>>) {
+private fun Grid(items: List<Stat>) {
     items.chunked(2).forEach { row ->
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
-            row.forEach { (l, v, h) -> StatTile(l, v, Modifier.weight(1f), hint = h) }
+            row.forEach { s -> StatTile(s.label, s.value, Modifier.weight(1f), hint = s.hint, term = s.term) }
             if (row.size == 1) Spacer(Modifier.weight(1f))
         }
     }

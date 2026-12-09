@@ -3,6 +3,11 @@ package com.tailcheck.ui
 import android.content.ClipboardManager
 import android.os.Build
 import androidx.activity.ComponentActivity
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.offset
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -174,7 +179,7 @@ fun WalletScreen(onOpen: (String) -> Unit) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Wallet", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-                        Caption("See what's risky in your wallet and reclaim SOL locked in empty or worthless token accounts.")
+                        Caption("See what's risky in your wallet and get back small SOL deposits held by empty or worthless tokens.")
                     }
                     if (shown != null) {
                         IconButton(onClick = { refreshNow() }) { Icon(Icons.Filled.Refresh, "Refresh") }
@@ -191,7 +196,7 @@ fun WalletScreen(onOpen: (String) -> Unit) {
                     ) {
                         Icon(Icons.Filled.Science, null, tint = amber, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Devnet test mode", color = amber, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                        Text("Test network (devnet)", color = amber, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                     }
                     Spacer(Modifier.height(4.dp))
                     Caption(DEVNET_EXPLAINER)
@@ -203,8 +208,9 @@ fun WalletScreen(onOpen: (String) -> Unit) {
                         Text("Connect your wallet", fontWeight = FontWeight.SemiBold)
                         Caption("Tailcheck only reads your public address. Nothing moves unless you approve it in your wallet.")
                         Spacer(Modifier.height(4.dp))
-                        Caption("Most wallets have empty token accounts that each hold about 0.002 SOL you can get back.")
-                        Spacer(Modifier.height(12.dp))
+                        Caption("Most wallets keep small SOL deposits (about 0.002 SOL each) for tokens they no longer hold. Tailcheck can get them back.")
+                        ConnectExplainer()
+                        Spacer(Modifier.height(8.dp))
                         val onConnect = {
                             scope.launch {
                                 busy = true
@@ -223,6 +229,8 @@ fun WalletScreen(onOpen: (String) -> Unit) {
                             Spacer(Modifier.width(8.dp))
                             Text("Connect wallet")
                         }
+                        Spacer(Modifier.height(10.dp))
+                        Caption("Don't have a wallet? You don't need one to check tokens: use the Check tab.")
                     }
                 }
                 item {
@@ -331,7 +339,7 @@ fun WalletScreen(onOpen: (String) -> Unit) {
                                     Column(Modifier.weight(1f)) {
                                         Text("Reclaim up to ${Fmt.sol(r.reclaimableSol ?: reclaimable * RENT_PER_ACCOUNT)}", fontWeight = FontWeight.SemiBold)
                                         val n = r.emptyAccounts.size + r.dustAccounts.size
-                                        Caption("${r.emptyAccounts.size} empty and ${r.dustAccounts.size} worthless token ${if (n == 1) "account is" else "accounts are"} holding your SOL as rent.")
+                                        Caption("${r.emptyAccounts.size} empty and ${r.dustAccounts.size} worthless token ${if (n == 1) "account is" else "accounts are"} holding a small SOL deposit you can get back.")
                                     }
                                     Button(onClick = { showCleanup = true }, enabled = canClean) { Text("Clean up") }
                                 }
@@ -377,12 +385,12 @@ fun WalletScreen(onOpen: (String) -> Unit) {
                             SectionCard {
                                 Text("No tokens here yet", fontWeight = FontWeight.SemiBold)
                                 if (cluster == "devnet") {
-                                    Caption("This wallet holds no tokens on devnet.")
+                                    Caption("This wallet holds no tokens on the test network.")
                                     Spacer(Modifier.height(8.dp))
                                     OutlinedButton(onClick = { scope.launch { app.store.setCluster("mainnet") } }) {
-                                        Text("Switch to Mainnet to see real holdings")
+                                        Text("Switch back to see real holdings")
                                     }
-                                } else Caption("This wallet holds no tokens on mainnet. Check a token from the Check tab, or look up another wallet below.")
+                                } else Caption("This wallet holds no tokens. Check a token from the Check tab, or look up another wallet below.")
                             }
                         }
                         items(r.tokens.sortedByDescending { it.valueUsd ?: 0.0 }, key = { it.account }) { t ->
@@ -427,7 +435,7 @@ fun WalletScreen(onOpen: (String) -> Unit) {
                 ) {
                     val devnet = cluster == "devnet"
                     Text(
-                        if (devnet) "Back to mainnet (real tokens)" else "Developer: try with test tokens (devnet)",
+                        if (devnet) "Back to real tokens" else "Developer: try with test tokens (devnet)",
                         style = MaterialTheme.typography.labelSmall,
                         color = if (devnet) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.clip(RoundedCornerShape(8.dp))
@@ -499,12 +507,12 @@ fun WalletScreen(onOpen: (String) -> Unit) {
                 Text(
                     listOfNotNull(
                         fix.revoke.takeIf { it.isNotEmpty() }?.let {
-                            "• Revoke ${plural(it.size, "old approval", "old approvals")}, so nobody else can spend those tokens. Your tokens stay put."
+                            "• Revoke ${plural(it.size, "old spending approval", "old spending approvals")} you once gave to apps, so nobody else can spend those tokens. Your tokens stay put."
                         },
                         fix.burn.takeIf { it.isNotEmpty() }?.let {
-                            "• Burn and close ${plural(it.size, "spam token", "spam tokens")} and get their rent back (about ${Fmt.sol(it.size * RENT_PER_ACCOUNT)}). Burning destroys them for good."
+                            "• Destroy (burn) ${plural(it.size, "spam token", "spam tokens")} and get their SOL deposit back (about ${Fmt.sol(it.size * RENT_PER_ACCOUNT)}). Burning removes them for good."
                         },
-                        "Your wallet asks you to approve before anything changes.",
+                        "What happens: your wallet shows one transaction that does only this. Cost: a tiny network fee, under 0.001 SOL. Nothing changes until you approve it.",
                     ).joinToString("\n\n")
                 )
             },
@@ -572,6 +580,32 @@ private fun WalletLookupField(value: String, onValueChange: (String) -> Unit, on
     )
 }
 
+/** "What happens when I connect?": the sign-in, what Tailcheck can see, and that a wallet is optional. */
+@Composable
+private fun ConnectExplainer() {
+    var open by rememberSaveable { mutableStateOf(false) }
+    val explain = LocalExplain.current
+    Row(
+        Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(10.dp)).clickable { open = !open }.padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("What happens when I connect?", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.weight(1f))
+        Icon(if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, if (open) "Hide" else "Show",
+            tint = MaterialTheme.colorScheme.primary)
+    }
+    AnimatedVisibility(open) {
+        Column(Modifier.padding(bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Caption("1. Tailcheck asks your wallet app to sign in. Signing in is free and isn't a transaction: nothing is paid or moved.")
+            Caption("2. Tailcheck can then only read your public address, the same thing anyone can look up. It never sees your recovery phrase or keys.")
+            Caption("3. Nothing moves unless you start a clean-up or fix yourself and approve that transaction in your wallet.")
+            TextButton(onClick = { explain("signature") }, contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp)) {
+                Text("Sign-in vs transaction, explained")
+            }
+        }
+    }
+}
+
 /** Solana Mobile's Seeker, where the Seeker-branded connect button belongs. */
 private fun isSeekerDevice(): Boolean {
     val id = "${Build.MANUFACTURER} ${Build.MODEL}"
@@ -608,6 +642,8 @@ private fun ThreatRow(t: Threat, burnable: Boolean) {
             t.detail?.takeIf { it.isNotBlank() && t.kind != "trap" }?.let { Caption(it) }
             note?.let { Caption(it) }
         }
+        when (t.kind) { "delegate" -> "delegate"; "trap" -> "extensions"; "frozen" -> "freeze"; "spam" -> "airdrop"; else -> null }
+            ?.let { ExplainButton(it, Modifier.offset(y = (-12).dp)) }
     }
 }
 
@@ -621,9 +657,17 @@ private fun CleanupDialog(report: WalletReport, onDismiss: () -> Unit, onConfirm
         title = { Text("Clean up your wallet") },
         text = {
             LazyColumn(Modifier.height(380.dp)) {
+                item {
+                    Text(
+                        "What happens: your wallet shows a transaction that closes the ticked token accounts and sends their SOL deposits back to you. " +
+                            "Cost: a tiny network fee, under 0.001 SOL.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(bottom = 10.dp),
+                    )
+                }
                 if (report.emptyAccounts.isNotEmpty()) item {
                     Text("Empty accounts (safe to close)", fontWeight = FontWeight.SemiBold)
-                    Caption("These hold 0 tokens. Closing them returns the rent to you.")
+                    Caption("These hold 0 tokens. Closing them returns their SOL deposit to you.")
                 }
                 items(report.emptyAccounts, key = { "e" + it.account }) { a ->
                     val sym = report.tokens.firstOrNull { it.mint == a.mint }?.symbol
@@ -633,7 +677,7 @@ private fun CleanupDialog(report: WalletReport, onDismiss: () -> Unit, onConfirm
                 }
                 if (report.dustAccounts.isNotEmpty()) item {
                     Spacer(Modifier.height(10.dp))
-                    Text("Worthless tokens (burn and close)", fontWeight = FontWeight.SemiBold)
+                    Text("Worthless tokens (destroy and close)", fontWeight = FontWeight.SemiBold)
                     Caption("Worth under \$1 or untradeable. Burning destroys these tokens for good, so only tick ones you don't want.")
                 }
                 items(report.dustAccounts, key = { "d" + it.account }) { d ->

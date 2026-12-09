@@ -9,6 +9,7 @@ import android.os.Build
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -27,12 +28,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Icon
@@ -72,11 +76,20 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
-fun CheckScreen(onOpen: (String) -> Unit, onScan: () -> Unit, onAbout: () -> Unit = {}, onWatchlist: () -> Unit = {}) {
+fun CheckScreen(
+    onOpen: (String) -> Unit,
+    onScan: () -> Unit,
+    onAbout: () -> Unit = {},
+    onWatchlist: () -> Unit = {},
+    onLearn: () -> Unit = {},
+) {
     val ctx = LocalContext.current
     val store = TailcheckApp.instance.store
     val scope = rememberCoroutineScope()
     val recents by store.recents.collectAsState(initial = emptyList())
+    // false until DataStore answers, so returning users never see the card flash.
+    val showBeginner by store.showBeginnerCard.collectAsState(initial = false)
+    var menu by remember { mutableStateOf(false) }
     var input by rememberSaveable { mutableStateOf("") }
     var hint by rememberSaveable { mutableStateOf<String?>(null) }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -135,10 +148,28 @@ fun CheckScreen(onOpen: (String) -> Unit, onScan: () -> Unit, onAbout: () -> Uni
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Check before you buy", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                IconButton(onClick = onAbout) { Icon(Icons.Filled.Info, "How Tailcheck decides") }
+                Box {
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Filled.Info, "Help and info") }
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Crypto safety basics") },
+                            leadingIcon = { Icon(Icons.Filled.School, null) },
+                            onClick = { menu = false; onLearn() },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("How Tailcheck decides") },
+                            leadingIcon = { Icon(Icons.Filled.Info, null) },
+                            onClick = { menu = false; onAbout() },
+                        )
+                    }
+                }
             }
             Spacer(Modifier.height(4.dp))
-            Caption("Scan a token's QR code, paste its address or a link, or share a link to Tailcheck from any app. You get a plain-language risk verdict in seconds.")
+            Caption("Scan a token's QR code, paste its address (its unique ID) or a link, or share a link to Tailcheck from any app. You get a plain-language risk verdict in seconds.")
+            if (showBeginner) {
+                Spacer(Modifier.height(10.dp))
+                BeginnerCard(onLearn)
+            }
             Spacer(Modifier.height(14.dp))
             Button(onClick = onScan, modifier = Modifier.fillMaxWidth().height(56.dp), shape = RoundedCornerShape(16.dp)) {
                 Icon(Icons.Filled.QrCodeScanner, null)

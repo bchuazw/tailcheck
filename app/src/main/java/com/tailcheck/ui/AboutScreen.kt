@@ -37,11 +37,11 @@ private data class Rule(val severity: String, val title: String, val detail: Str
 // Titles match the reason titles the backend returns (backend/src/verdict.ts), so a verdict can be looked up here.
 private val RULES = listOf(
     Rule("bad", "You may not be able to sell", "CoinGecko's honeypot check flags the token. Always high risk."),
-    Rule("bad", "Creator can print more tokens", "Live mint authority. For established projects (listed, verified, long history) it shows as the warning \"Issuer can create more tokens\" instead."),
-    Rule("bad", "Creator can freeze your tokens", "Live freeze authority. For established projects it shows as the warning \"Issuer can freeze accounts\" instead."),
-    Rule("bad", "Almost no liquidity", "Under \$5,000 to trade against. Under \$50,000 is the warning \"Low liquidity\"."),
+    Rule("bad", "Creator can print more tokens", "The creator can still create new tokens (\"mint authority\"). For established projects (listed, verified, long history) it shows as the warning \"Issuer can create more tokens\" instead."),
+    Rule("bad", "Creator can freeze your tokens", "The creator can still freeze holders' tokens (\"freeze authority\"). For established projects it shows as the warning \"Issuer can freeze accounts\" instead."),
+    Rule("bad", "Almost no liquidity", "Under \$5,000 available to buy your tokens back. Under \$50,000 is the warning \"Low liquidity\"."),
     Rule("bad", "Brand-new token", "Trading started under 6 hours ago. Under a day is \"Very young token\" and under 3 days \"Young token\" (warnings)."),
-    Rule("warn", "Fresh launchpad token", "A pump.fun-style launch in its first week. Most lose most of their value within days."),
+    Rule("warn", "Fresh launchpad token", "A one-click launch (pump.fun-style) in its first week. Most lose most of their value within days."),
     Rule("bad", "A few wallets own almost everything", "Top 10 wallets hold 80% or more. 50% or more is the warning \"Supply is concentrated\"."),
     Rule("bad", "Creator holds a large stake", "The creator's wallet holds 20% or more. 5% or more is the warning \"Creator still holds tokens\"."),
     Rule("bad", "Price crashed today", "Down 50% or more in 24 hours. Down 30% is the warning \"Big price drop today\"."),
@@ -53,7 +53,7 @@ private val RULES = listOf(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AboutScreen(onBack: () -> Unit) {
+fun AboutScreen(onBack: () -> Unit, onLearn: () -> Unit = {}) {
     val uri = LocalUriHandler.current
     Scaffold(
         contentWindowInsets = WindowInsets(0),
@@ -70,6 +70,7 @@ fun AboutScreen(onBack: () -> Unit) {
             Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            BeginnerCard(onLearn)
             SectionCard {
                 Text("The verdict", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(6.dp))
@@ -78,7 +79,7 @@ fun AboutScreen(onBack: () -> Unit) {
                 LevelRow("high", "High risk", "Two or more red flags, a failed honeypot check, or a score of 60+.")
                 LevelRow("caution", "Caution", "One red flag, three or more warnings, or a score of 25+.")
                 LevelRow("low", "Lower risk", "No red flags found. Never \"safe\": data can't see everything.")
-                LevelRow("unknown", "Not enough data", "No trading pool yet, so there is nothing to judge.")
+                LevelRow("unknown", "Not enough data", "Nobody can trade it yet, so there is nothing to judge.")
             }
             SectionCard {
                 Text("What it checks", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
