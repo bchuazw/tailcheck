@@ -155,10 +155,9 @@ fun WatchScreen(onOpen: (String) -> Unit) {
                         TokenAvatar(w.imageUrl, w.symbol, 40.dp, mint = w.mint)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
+                            // Symbol on its own line so a narrow phone never cuts it to "$BO…".
+                            Text("$" + (w.symbol ?: "?"), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("$" + (w.symbol ?: "?"), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false))
-                                Spacer(Modifier.width(8.dp))
                                 RiskDot(w.lastLevel, 8.dp, describe = false)
                                 Spacer(Modifier.width(4.dp))
                                 Text(riskLabel(w.lastLevel, w.young), style = MaterialTheme.typography.labelSmall, color = riskColor(w.lastLevel), maxLines = 1)
@@ -166,7 +165,7 @@ fun WatchScreen(onOpen: (String) -> Unit) {
                             val since = if (w.addedPrice != null && w.lastPrice != null && w.addedPrice > 0) (w.lastPrice / w.addedPrice - 1) * 100 else null
                             Caption(
                                 "Liquidity ${Fmt.value(w.lastLiquidity)}" + (since?.let { " · ${Fmt.pct(it)} since added" } ?: ""),
-                                maxLines = 1,
+                                maxLines = 2,
                             )
                         }
                         Spacer(Modifier.width(8.dp))
