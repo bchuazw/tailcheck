@@ -1,6 +1,6 @@
 # Tailcheck: check Solana tokens before you buy
 
-**A native Android app for the Solana Seeker that turns CoinGecko's long-tail market data into a plain-language risk verdict, live alerts and a one-tap wallet clean-up.**
+**The safety check in your phone's share sheet.** From any app, in two taps, see in plain English whether a Solana token can hurt you: copycat, can't-sell, creator-can-take-your-tokens, rug-pull signals. Then keep watching it after you buy. A native Android app for the Solana Seeker, built on CoinGecko's long-tail on-chain data.
 
 Built for **Long Tail: a CoinGecko API hackathon on Solana** (Superteam Earn), Seeker Mobile Apps track. All code in this repository was written from 1 December 2026 onwards, starting from the official `solana-mobile` Kotlin template.
 
@@ -21,7 +21,11 @@ Most Solana tokens live in the long tail: thousands of new launches a day, most 
 **1. Check any token in seconds**
 - **Scan a QR code** with the camera, **scan a QR from a screenshot**, **paste** an address or link, **share** a link to Tailcheck from any app (Phantom, X, Telegram, a browser), or **select text** anywhere and tap *Check with Tailcheck*.
 - It understands bare addresses, Solana Pay requests (`spl-token=`), and pump.fun, DexScreener, Birdeye, Solscan, Jupiter and GeckoTerminal links.
-- You get a **verdict** (Lower risk / Caution / High risk / Not enough data), a 0–100 risk score and every reason in one plain sentence: mint and freeze authority, CoinGecko's honeypot check, top-10 concentration, creator holdings, liquidity in dollars and against valuation, pool age, fresh-launchpad status, 24h spikes and crashes, buy/sell pressure, holder trend, and CoinGecko's own trust score.
+- **Type a name** ("bonk") and pick from matching tokens: the one listed on CoinGecko is marked, and **copycats are flagged** before you even open them.
+- You get a **verdict** (Lower risk / Lower risk · young token / Caution / High risk / Not enough data), a 0–100 risk score and every reason in one plain sentence with its points: mint and freeze authority, top-10 concentration, creator holdings, liquidity in dollars and against valuation, token age, fresh-launchpad status, 24h spikes and crashes, buy/sell pressure, holder trend, and CoinGecko's own trust score.
+- **Copycat detection:** a token that reuses a CoinGecko-listed ticker with a different address gets "Not the real $BONK" and a *Check the real one* button.
+- **"Can you sell it?" exit check:** a live Jupiter quote for selling $100 (or your own balance): what you'd get back, price impact, and a red flag when there is no route to sell.
+- **Token-2022 trap detection:** permanent delegate (the creator can take tokens out of your wallet), transfer fees, transfer hooks, non-transferable and default-frozen tokens.
 - Plus a 24h price chart, market and holder stats, links (website, X, Telegram, Solscan, CoinGecko), a **Trade** shortcut, and a **shareable verdict card** image.
 - A **high-risk verdict makes the phone buzz.**
 
@@ -42,13 +46,33 @@ Thresholds are set per token, and a test alert confirms notifications work. A **
 - See your holdings with a verdict on each, a count of lower-risk / caution / high-risk tokens, and **Watch all** for the risky ones.
 - **Reclaim SOL:** most Solana wallets have dozens of empty or worthless token accounts, each holding about 0.002 SOL of rent. Tailcheck finds them, builds the close (and optionally burn-and-close) transactions, and you approve them in your wallet. Nothing is burned without an explicit tick, and the backend refuses to burn NFTs, Seeker Genesis Tokens or anything worth $2 or more.
 - **Seeker Genesis Token detection:** wallets holding a Seeker Genesis Token get a "Seeker verified" badge once they sign in.
+- **Security sweep:** finds token approvals someone can still spend (delegates), trap tokens, frozen accounts and spam airdrops named like websites, and fixes them in one approval (revoke + destroy spam).
 - **Look up any wallet** read-only, without connecting.
 - A **devnet test mode** (bottom of the Wallet tab) runs the full clean-up with test tokens. The demo video shows a real devnet clean-up: 5 accounts closed, the rent returned to the wallet. Public devnet RPCs block cloud servers, so in this mode the phone reads devnet itself and sends a snapshot; the proxy only builds the transaction.
 
-**5. Built for the phone**
+**5. Made for people new to crypto**
+- A 2-minute **Crypto safety basics** guide (what a token is, copycats, can you get out, your recovery phrase, signing in vs paying, how Tailcheck helps) and a plain-English glossary of 30+ terms.
+- A **"?" next to every reason and stat** explains the term in one or two sentences, and every verdict ends with **"What this means for you"** in plain words.
+- No wallet needed to check tokens; a "What happens when I connect?" note before any wallet prompt.
+
+**6. Built for the phone**
 - Long-press shortcuts on the app icon: *Scan QR*, *Paste & check*, *Watchlist*.
 - A **Quick Settings tile**: pull down the shade and tap *Check token*.
 - Deep links (`tailcheck://token/<mint>`), dark and light themes, and haptic warnings.
+
+## How it compares
+
+Researched against the tools people use today (December 2026):
+
+| | Tailcheck | RugCheck (web) | Phantom / Solflare | Jupiter Mobile | DEX Screener / GeckoTerminal apps |
+|---|---|---|---|---|---|
+| Check from inside any app (share sheet, select text, QR, Quick Settings tile) | ✓ | ✗ | ✗ | ✗ | ✗ |
+| Plain-English reasons with the points behind each | ✓ | partial (score + labels) | partial (labels) | partial (badges) | partial |
+| Copycat / same-ticker detection | ✓ | ✗ | partial (spam hiding) | partial (verified badge) | ✗ |
+| Live "can you sell it?" quote | ✓ | ✗ | swap simulation | swap warnings | ✗ |
+| Alerts on **risk** changes (minting back on, liquidity pulled, verdict worse) | ✓ | ✗ | ✗ | ✗ (activity alerts) | price only |
+| Wallet-wide risk + security sweep + rent clean-up | ✓ | ✗ | partial | clean-up only | ✗ |
+| Beginner guide and glossary | ✓ | ✗ | partial | ✗ | ✗ |
 
 ## How CoinGecko data is used
 
@@ -59,6 +83,8 @@ CoinGecko data is the core of every screen, through the CoinGecko Pro API (Analy
 | Verdict and token page | `/onchain/networks/solana/tokens/{addr}/info` (GT score, holders and distribution, mint/freeze authority, honeypot, developer holding), `/tokens/{addr}?include=top_pools`, `/tokens/{addr}/holders_chart`, pool `/ohlcv/hour` |
 | Radar | `/onchain/networks/solana/trending_pools`, `/new_pools` |
 | Watchlist, widget, alerts, wallet valuation | `/onchain/networks/solana/tokens/multi/{addrs}`, `/onchain/simple/networks/solana/token_price/{addrs}` |
+| Name search and copycat detection | `/search`, `/coins/{id}` (listed Solana address), `/onchain/search/pools` |
+| Shared pool links | `/onchain/networks/solana/pools/{addr}` |
 
 Every screen shows **"Powered by CoinGecko API"**, linked, per CoinGecko's attribution guide.
 
@@ -89,7 +115,7 @@ Seeker / Android phone                         Cloudflare Worker (backend/)     
 ## Try it (judges)
 
 1. Install [tailcheck.apk](https://github.com/bchuazw/tailcheck/releases/latest/download/tailcheck.apk) on a Seeker or any Android 8+ phone. You need a Solana wallet app for the wallet features (Seed Vault Wallet, Phantom, Solflare, …). On an emulator, Solana Mobile's *fakewallet* works.
-2. **Check:** tap *Try one → SKR*, or paste any pump.fun link. Then scroll: chart, safety checks, market, holders, links. Tap **Share** for the verdict card.
+2. **Check:** type *bonk* and look at the copycat flag, or tap *Try one → A copycat BONK*, or paste any pump.fun link. Then scroll: chart, safety checks, market, holders, links. Tap **Share** for the verdict card.
 3. **Radar:** switch between *Trending* and *New pools*, and turn *Hide high risk* off to see what it filters.
 4. **Watch & alert** on any token. In *Watchlist*, tap the sliders icon and *Send a test alert*, then *Add widget*.
 5. **Wallet:** tap *Connect with Seeker* and approve the Sign In With Solana request. Your holdings get verdicts. If you have empty token accounts, **Clean up** reclaims their SOL after you approve in your wallet. Without a wallet, paste any address under *Or look up any wallet*.
