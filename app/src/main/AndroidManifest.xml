@@ -47,7 +47,15 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="tailcheck" />
             </intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
+
+        <service android:name=".ScanTileService" android:exported="true" android:label="@string/tile_label"
+            android:icon="@drawable/ic_stat_tailcheck" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
 
         <receiver android:name=".widget.WatchWidgetReceiver" android:exported="true" android:label="Tailcheck watchlist">
             <intent-filter>

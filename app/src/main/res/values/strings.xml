@@ -1,4 +1,10 @@
 <resources>
     <string name="app_name">Tailcheck</string>
     <string name="widget_desc">Your watched Solana tokens with price, 24h change and risk</string>
+    <string name="sc_scan">Scan QR</string>
+    <string name="sc_scan_long">Scan a token QR code</string>
+    <string name="sc_paste">Paste &amp; check</string>
+    <string name="sc_paste_long">Check the address you copied</string>
+    <string name="sc_watch">Watchlist</string>
+    <string name="tile_label">Check token</string>
 </resources>

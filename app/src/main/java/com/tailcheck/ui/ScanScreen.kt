@@ -3,7 +3,13 @@ package com.tailcheck.ui
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
@@ -64,6 +70,18 @@ fun ScanScreen(onFound: (String) -> Unit, onBack: () -> Unit) {
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it }
     LaunchedEffect(Unit) { if (!granted) launcher.launch(Manifest.permission.CAMERA) }
     var lastMiss by remember { mutableStateOf<String?>(null) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val img = runCatching { InputImage.fromFilePath(ctx, uri) }.getOrNull() ?: return@rememberLauncherForActivityResult
+        BarcodeScanning.getClient(BarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build())
+            .process(img)
+            .addOnSuccessListener { codes ->
+                val raw = codes.firstNotNullOfOrNull { it.rawValue }
+                val m = Extract.mint(raw)
+                if (m != null) onFound(m) else lastMiss = raw ?: "none"
+            }
+    }
+    val pickImage = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
 
     Scaffold(contentWindowInsets = WindowInsets(0), topBar = {
         TopAppBar(
@@ -78,6 +96,8 @@ fun ScanScreen(onFound: (String) -> Unit, onBack: () -> Unit) {
                     Text("Tailcheck needs the camera to read QR codes. Nothing is recorded or uploaded.", textAlign = TextAlign.Center)
                     Spacer(Modifier.height(16.dp))
                     Button(onClick = { launcher.launch(Manifest.permission.CAMERA) }) { Text("Allow camera") }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(onClick = pickImage) { Text("Scan from a screenshot instead") }
                 }
             } else {
                 CameraScanner(onCode = { raw ->
@@ -85,12 +105,17 @@ fun ScanScreen(onFound: (String) -> Unit, onBack: () -> Unit) {
                     if (m != null) { onFound(m); true } else { lastMiss = raw; false }
                 })
                 Box(Modifier.align(Alignment.Center).size(260.dp).border(3.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(24.dp)))
-                Text(
-                    lastMiss?.let { "That QR code has no Solana token address in it." }
-                        ?: "Point at a QR code with a token address, a pump.fun link or a Solana Pay request.",
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(24.dp),
-                    color = Color.White, textAlign = TextAlign.Center,
-                )
+                Column(Modifier.align(Alignment.BottomCenter).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        lastMiss?.let { if (it == "none") "No QR code found in that image." else "That QR code has no Solana token address in it." }
+                            ?: "Point at a QR code with a token address, a pump.fun link or a Solana Pay request.",
+                        color = Color.White, textAlign = TextAlign.Center,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Button(onClick = pickImage) {
+                        Icon(Icons.Filled.Image, null); Spacer(Modifier.width(8.dp)); Text("Scan from a screenshot")
+                    }
+                }
             }
         }
     }

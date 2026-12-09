@@ -98,6 +98,10 @@ class MainActivity : ComponentActivity() {
                     "watch" -> "watch"
                     "wallet" -> "wallet"
                     "scan" -> "scan"
+                    "paste" -> {
+                        val clip = getSystemService(android.content.ClipboardManager::class.java)?.primaryClip
+                        Extract.mint(clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString())?.let { "token/$it" } ?: "check"
+                    }
                     else -> Extract.mint(uri.toString())?.let { "token/$it" }
                 }
             }
