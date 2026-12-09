@@ -175,6 +175,8 @@ data class ReclaimRequest(
     val cluster: String,
     val close: List<String>,
     val burnAndClose: List<String>,
+    /** Devnet only: what the phone read from devnet itself (see DevnetRpc.snapshot). */
+    val snapshot: JsonElement? = null,
 )
 
 @Serializable

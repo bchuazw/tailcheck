@@ -403,7 +403,8 @@ fun WalletScreen(onOpen: (String) -> Unit) {
                 scope.launch {
                     cleanupStep = "Preparing transactions…"
                     try {
-                        val req = ReclaimRequest(r.owner, cluster, close, burn)
+                        val snap = if (cluster == "devnet") com.tailcheck.data.DevnetRpc.snapshot(close + burn) else null
+                        val req = ReclaimRequest(r.owner, cluster, close, burn, snap)
                         var burnSkipped = false
                         val build = try {
                             Api.buildReclaim(req)

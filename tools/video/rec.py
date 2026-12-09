@@ -7,6 +7,7 @@ ADB = os.path.join(os.environ['LOCALAPPDATA'], 'Android', 'Sdk', 'platform-tools
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, 'out', 'rec'); os.makedirs(OUT, exist_ok=True)
 HIGH = os.environ.get('HIGH_MINT', '')
+POOL = os.environ.get('HIGH_POOL', '')
 LOOKUP = os.environ.get('LOOKUP_WALLET', 'GCzJbpf16dGd4SNbJKd7SjFKW4gXp7xEHbUd9j8F1B9n')
 SKR = 'SKRbvo6Gf7GondiT3BbTfuRDPqLWei4j2Qy2NPGZhW3'
 
@@ -27,20 +28,26 @@ def nodes():
     return out
 
 
+def find(pattern, tries=6):
+    pat = re.compile(pattern, re.I)
+    for _ in range(tries):
+        hit = [n for n in nodes() if n[0] and pat.search(n[0])]
+        if hit:
+            return hit[0][1], hit[0][2]
+        time.sleep(1)
+    print('  not found:', pattern)
+    return None
+
+
 def at(x, y):
     adb('shell', 'input', 'tap', str(x), str(y))
 
 
 def tap(pattern, tries=6):
-    pat = re.compile(pattern, re.I)
-    for _ in range(tries):
-        hit = [n for n in nodes() if n[0] and pat.search(n[0])]
-        if hit:
-            adb('shell', 'input', 'tap', str(hit[0][1]), str(hit[0][2]))
-            return True
-        time.sleep(1)
-    print('  not found:', pattern)
-    return False
+    p = find(pattern, tries)
+    if p:
+        at(*p)
+    return bool(p)
 
 
 def swipe(y1, y2, ms=900):
@@ -55,8 +62,24 @@ def text(s):
     adb('shell', 'input', 'text', s)
 
 
+def key(k):
+    adb('shell', 'input', 'keyevent', str(k))
+
+
 def wait(s):
     time.sleep(s)
+
+
+def home_app(tab=None):
+    """Bring the app to the front on a tab, from a clean in-app state."""
+    adb('shell', 'am', 'start', '-n', 'com.tailcheck/.MainActivity')
+    wait(2)
+    for _ in range(3):  # back out of any detail screen
+        if find('^(Check|Radar|Watchlist|Wallet)$', 1):
+            break
+        key(4); wait(1)
+    if tab:
+        tap(f'^{tab}$'); wait(2)
 
 
 class Rec:
@@ -74,7 +97,7 @@ class Rec:
         time.sleep(0.6)
         adb('shell', 'pkill', '-INT', 'screenrecord')
         self.p.wait(timeout=20)
-        for _ in range(20):  # wait until the remote process has finished writing the file
+        for _ in range(20):
             if 'screenrecord' not in adb('shell', 'ps', '-A'):
                 break
             time.sleep(0.5)
@@ -84,59 +107,74 @@ class Rec:
         print(self.sid, 'saved', os.path.getsize(dst) if os.path.exists(dst) else 'MISSING')
 
 
-def b01():  # GeckoTerminal page in Chrome -> Share -> Check with Tailcheck
-    link(f'https://www.geckoterminal.com/solana/tokens/{HIGH}', 'com.android.chrome'); wait(9)
-    tap('^Not Now$', 2)
+def b01():  # GeckoTerminal pool page in Chrome -> Share -> Check with Tailcheck
+    link(f'https://www.geckoterminal.com/solana/pools/{POOL}' if POOL else f'https://www.geckoterminal.com/solana/tokens/{HIGH}', 'com.android.chrome'); wait(10)
+    tap('^Not Now$', 1)
     with Rec('b01-hook'):
-        wait(3.0); at(1017, 209); wait(1.5); at(726, 1309); wait(3.0)
+        wait(3.0); at(1017, 209); wait(1.5); tap('^Share'); wait(3.0)
         tap('^Check with Tailcheck$|^Tailcheck$', 3); wait(9)
 
 
-def b02():  # scroll the high-risk verdict
+def b02():  # scroll the high-risk verdict (reasons with points)
     with Rec('b02-verdict'):
-        wait(4); swipe(1700, 1100); wait(3.5); swipe(1700, 1000); wait(4.5)
+        wait(4); swipe(1600, 1000); wait(4); swipe(1600, 1100); wait(4)
 
 
 def b03():  # SKR: fair verdict, chart, market
-    link(f'tailcheck://token/{SKR}'); wait(6)
+    link(f'tailcheck://token/{SKR}'); wait(7)
     with Rec('b03-fair'):
-        wait(4.5); swipe(1800, 1000); wait(2.5); swipe(1900, 700, 1200); wait(3.5)
+        wait(4.5); swipe(1700, 900); wait(3); swipe(1800, 800, 1200); wait(3.5)
 
 
 def b04():  # Check tab -> scan -> from a screenshot
-    link('tailcheck://check'); wait(2)
+    home_app('Check')
     with Rec('b04-scan'):
-        wait(2); tap('^Scan a QR code$'); wait(2.5); tap('Scan from a screenshot'); wait(2); tap('Photo taken on'); wait(5)
+        wait(2); tap('^Scan a QR code$'); wait(3); tap('Scan from a screenshot'); wait(2.5); tap('Photo taken on'); wait(6)
 
 
 def b05():  # share card
     with Rec('b05-share'):
-        wait(1); tap('Share verdict'); wait(4)
-    adb('shell', 'input', 'keyevent', '4')
+        wait(1); tap('Share verdict'); wait(4.5)
+    key(4)
 
 
 def b06():  # radar
-    link('tailcheck://radar'); wait(1)
+    home_app('Radar')
     with Rec('b06-radar'):
-        wait(4); swipe(1800, 1200); wait(1.5); tap('^New pools$'); wait(3)
+        wait(4); swipe(1700, 1200); wait(1.5); tap('^New pools$'); wait(4)
 
 
-def b07():  # watchlist -> test alert -> widget -> quick settings tile
-    link('tailcheck://watch'); wait(3)
+def b07():  # watchlist -> test alert -> widget -> quick settings tile -> scanner
+    home_app('Watchlist')
     with Rec('b07-watch'):
-        wait(2); tap('Alert settings'); wait(1.5); tap('Send a test alert'); wait(3); tap('^Save$'); wait(1)
-        adb('shell', 'input', 'keyevent', '3'); wait(3)
-        adb('shell', 'cmd', 'statusbar', 'expand-settings'); wait(2.5); tap('^Check token'); wait(3)
+        wait(2); tap('Alert settings'); wait(1.5); tap('Send a test alert'); wait(3.5); tap('^Cancel$'); wait(1)
+        key(3); wait(3.5)
+        adb('shell', 'cmd', 'statusbar', 'expand-settings'); wait(2.5); tap('^Check token'); wait(7)
 
 
-def b08():  # look up a public wallet
-    link('tailcheck://wallet'); wait(2)
-    tap('Disconnect', 1)
+def b08():  # look up a public wallet (mainnet, disconnected)
+    home_app('Wallet')
     with Rec('b08-wallet'):
-        wait(1.5); tap('Wallet address'); text(LOOKUP); adb('shell', 'input', 'keyevent', '66'); wait(7); swipe(1800, 1100); wait(2)
+        wait(1.5); tap('Wallet address'); text(LOOKUP); key(66); wait(8); swipe(1700, 1100); wait(2.5)
 
 
-SCENES = {'b01': b01, 'b02': b02, 'b03': b03, 'b04': b04, 'b05': b05, 'b06': b06, 'b07': b07, 'b08': b08}
+def b09a():  # devnet: Connect wallet with Sign In With Solana
+    home_app('Wallet')
+    tap('Close this wallet', 1); wait(1)
+    with Rec('b09a-connect'):
+        wait(1.5); tap('^Connect wallet$|^Connect with Seeker$'); wait(3.5); tap('^SIGN IN$'); wait(7)
+
+
+def b09b():  # devnet: clean up -> approve -> done
+    home_app('Wallet')
+    tap('^Refresh$', 2); wait(6)
+    with Rec('b09b-reclaim'):
+        wait(1.5); tap('^Clean up$'); wait(2.5); tap(r'^\$TEST$', 2); wait(1.5); tap('^Reclaim ~'); wait(5)
+        tap('^AUTHORIZE$'); wait(3); tap('SEND TRANSACTION TO CLUSTER'); wait(12)
+
+
+SCENES = {'b01': b01, 'b02': b02, 'b03': b03, 'b04': b04, 'b05': b05, 'b06': b06, 'b07': b07, 'b08': b08,
+          'b09a': b09a, 'b09b': b09b}
 
 if __name__ == '__main__':
     for s in sys.argv[1:]:

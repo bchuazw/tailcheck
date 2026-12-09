@@ -50,6 +50,24 @@ object DevnetRpc {
         }
     }
 
+    /**
+     * The finalized blockhash and the jsonParsed token accounts, read from devnet by the phone, so the
+     * proxy can build the clean-up transaction without calling devnet itself (it is blocked there).
+     */
+    suspend fun snapshot(accounts: List<String>): JsonObject {
+        val bh = call("getLatestBlockhash", buildJsonArray { add(buildJsonObject { put("commitment", "finalized") }) })["result"]!!
+            .jsonObject["value"]!!.jsonObject
+        val accs = call("getMultipleAccounts", buildJsonArray {
+            add(buildJsonArray { accounts.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } })
+            add(buildJsonObject { put("encoding", "jsonParsed"); put("commitment", "confirmed") })
+        })["result"]!!.jsonObject["value"]!!.jsonArray
+        return buildJsonObject {
+            put("blockhash", bh["blockhash"]!!.jsonPrimitive.content)
+            put("lastValidBlockHeight", bh["lastValidBlockHeight"]!!.jsonPrimitive.longOrNull ?: 0L)
+            put("accounts", buildJsonObject { accounts.zip(accs).forEach { (a, v) -> put(a, v) } })
+        }
+    }
+
     suspend fun wallet(owner: String): WalletReport {
         val lamports = call("getBalance", buildJsonArray { add(kotlinx.serialization.json.JsonPrimitive(owner)) })["result"]!!
             .jsonObject["value"]!!.jsonPrimitive.longOrNull ?: 0L

@@ -103,6 +103,13 @@ interface Body {
   cluster?: unknown;
   close?: unknown;
   burnAndClose?: unknown;
+  /**
+   * Devnet only. Public devnet RPCs refuse or rate-limit cloud servers, so the phone (which can reach
+   * them) may send what it read itself: a finalized blockhash and the jsonParsed account objects
+   * (exactly as getMultipleAccounts returns them) keyed by address. Not accepted on mainnet, where
+   * every account is re-read on chain.
+   */
+  snapshot?: { blockhash?: unknown; lastValidBlockHeight?: unknown; accounts?: unknown };
 }
 
 function addrList(v: unknown, name: string): string[] {
@@ -124,11 +131,23 @@ export async function buildReclaim(env: Env, body: Body, clusterParam: string | 
   if (all.length > MAX_RECLAIM_ACCOUNTS) throw new HttpError(400, 'too_many_accounts', `At most ${MAX_RECLAIM_ACCOUNTS} accounts per request.`);
   if (new Set(all).size !== all.length) throw new HttpError(400, 'duplicate_accounts', 'Each account may appear only once.');
 
-  // Re-check every account on chain.
-  const [accs, bh] = await Promise.all([
-    getMultipleAccounts(env, cluster, all, 'jsonParsed'),
-    rpc<{ value: { blockhash: string; lastValidBlockHeight: number } }>(env, cluster, 'getLatestBlockhash', [{ commitment: 'finalized' }]),
-  ]);
+  // Re-check every account on chain (devnet may use the phone's own snapshot instead).
+  const snap = body.snapshot;
+  let accs: any[];
+  let bh: { value: { blockhash: string; lastValidBlockHeight: number } };
+  if (cluster === 'devnet' && snap && typeof snap === 'object') {
+    if (typeof snap.blockhash !== 'string' || !isValidAddress(snap.blockhash) || typeof snap.lastValidBlockHeight !== 'number' || !snap.accounts || typeof snap.accounts !== 'object') {
+      throw new HttpError(400, 'invalid_snapshot', 'snapshot needs blockhash, lastValidBlockHeight and accounts.');
+    }
+    const byAddr = snap.accounts as Record<string, unknown>;
+    accs = all.map((a) => (byAddr[a] && typeof byAddr[a] === 'object' ? byAddr[a] : null));
+    bh = { value: { blockhash: snap.blockhash, lastValidBlockHeight: snap.lastValidBlockHeight } };
+  } else {
+    [accs, bh] = await Promise.all([
+      getMultipleAccounts(env, cluster, all, 'jsonParsed'),
+      rpc<{ value: { blockhash: string; lastValidBlockHeight: number } }>(env, cluster, 'getLatestBlockhash', [{ commitment: 'finalized' }]),
+    ]);
+  }
   // Accounts that cannot be reclaimed are skipped with a reason; the rest are still built.
   const skipped: { account: string; reason: string }[] = [];
   let ops: Op[] = [];
