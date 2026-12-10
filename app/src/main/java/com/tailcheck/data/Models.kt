@@ -221,6 +221,8 @@ data class RadarPool(
     /** "full" or "lite", as in [WatchToken.levelSource]. */
     val levelSource: String? = null,
     val headline: String? = null,
+    /** Seeker tab only: "real" for Solana Mobile's SKR, "copycat" for a token copying its ticker. */
+    val role: String? = null,
 )
 
 @Serializable

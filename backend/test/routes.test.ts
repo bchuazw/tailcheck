@@ -66,6 +66,32 @@ const THIN = addr(106); // Jupiter: 18% price impact for $100
 const SPAM_MINT = addr(107);
 const EXTRA_TOKENS: Record<string, string> = { [FAKE_BONK]: 'Bonk', [FAKE_BONK2]: 'BONK', [NOMATCH]: 'ZZQX', [TRAP_MINT]: 'TRAPX', [NOROUTE]: 'NORT', [THIN]: 'THIN' };
 const WSOL_MINT = 'So11111111111111111111111111111111111111112';
+// The Seeker tab: Solana Mobile's SKR (listed), two unlisted copies of its ticker, a listed coin that
+// happens to share the ticker, and an unrelated "SEEKR" token.
+const REAL_SKR = addr(110);
+const FAKE_SKR = addr(111);
+const FAKE_SKR2 = addr(112);
+const SEEKR = addr(113);
+const LISTED_SKR = addr(114);
+const SKR_TOKENS: [string, string, string, string | null, number][] = [
+  [REAL_SKR, 'Seeker', 'SKR', 'seeker', 491000],
+  [FAKE_SKR, 'Seeker', 'SKR', null, 40],
+  [FAKE_SKR2, 'Seeker Airdrop', 'skr', null, 10],
+  [SEEKR, 'Seeker Cat', 'SEEKR', null, 900],
+  [LISTED_SKR, 'Skyrim Coin', 'SKR', 'skyrim-coin', 5000],
+];
+/** /onchain/search/pools answer for "skr" / "seeker": one SOL pool per token above. */
+function skrPools() {
+  return {
+    data: SKR_TOKENS.map(([mint, name, , , liq], i) => ({
+      id: `solana_${addr(120 + i)}`,
+      type: 'pool',
+      attributes: { address: addr(120 + i), name: `${name} / SOL`, base_token_price_usd: '0.02', quote_token_price_usd: '60.5', reserve_in_usd: String(liq), pool_created_at: '2026-12-01T00:00:00Z' },
+      relationships: { base_token: { data: { id: `solana_${mint}`, type: 'token' } }, quote_token: { data: { id: `solana_${WSOL_MINT}`, type: 'token' } }, dex: { data: { id: 'raydium', type: 'dex' } } },
+    })),
+    included: SKR_TOKENS.map(([mint, name, symbol, cgId]) => ({ id: `solana_${mint}`, type: 'token', attributes: { address: mint, name, symbol, image_url: null, coingecko_coin_id: cgId } })),
+  };
+}
 
 /** bonk_token fixture re-labelled as another (unlisted) mint. */
 function cloneToken(mint: string, symbol: string) {
@@ -158,9 +184,13 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       return okJson(t);
     }
     for (const [m, sym] of Object.entries(EXTRA_TOKENS)) if (p === `/onchain/networks/solana/tokens/${m}`) return okJson(cloneToken(m, sym));
-    if (p === '/search') return okJson((u.searchParams.get('query') ?? '').toLowerCase() === 'bonk' ? fx('search_bonk') : { coins: [] });
+    const q = (u.searchParams.get('query') ?? '').toLowerCase();
+    if (p === '/search' && q === 'skr') return okJson({ coins: [{ id: 'seeker', name: 'Seeker', symbol: 'SKR', market_cap_rank: 250 }, { id: 'skyrim-coin', name: 'Skyrim Coin', symbol: 'SKR', market_cap_rank: 4000 }] });
+    if (p === '/search') return okJson(q === 'bonk' ? fx('search_bonk') : { coins: [] });
     if (p === '/coins/bonk') return okJson(fx('coin_bonk'));
-    if (p === '/onchain/search/pools') return okJson((u.searchParams.get('query') ?? '').toLowerCase() === 'bonk' ? fx('search_pools_bonk') : { data: [], included: [] });
+    if (p === '/coins/seeker') return okJson({ id: 'seeker', symbol: 'skr', name: 'Seeker', platforms: { solana: REAL_SKR }, market_data: { market_cap: { usd: 120000000 } } });
+    if (p === '/coins/skyrim-coin') return okJson({ id: 'skyrim-coin', symbol: 'skr', name: 'Skyrim Coin', platforms: { solana: LISTED_SKR }, market_data: { market_cap: { usd: 90000 } } });
+    if (p === '/onchain/search/pools') return okJson(q === 'bonk' ? fx('search_pools_bonk') : q === 'skr' || q === 'seeker' ? skrPools() : { data: [], included: [] });
     if (p.startsWith('/coins/')) return okJson({ id: p.slice(7), symbol: 'bonk', name: 'Bonk elsewhere', platforms: { base: '0x1234' }, market_data: { market_cap: { usd: 1000 } } });
     if (p === `/onchain/networks/solana/tokens/${BONK}/holders_chart`) return okJson(fx('bonk_hc'));
     if (p.includes('/ohlcv/')) return okJson(fx('ohlcv'));
@@ -173,7 +203,15 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     }
     if (p.startsWith('/onchain/networks/solana/tokens/multi/')) {
       const t = fx('bonk_token');
-      return okJson({ data: p.includes(BONK) ? [t.data] : [], included: t.included });
+      const data = p.includes(BONK) ? [t.data] : [];
+      for (const [mint, name, symbol, cgId] of SKR_TOKENS) {
+        if (!p.includes(mint)) continue;
+        const c = cloneToken(mint, symbol).data;
+        c.attributes.name = name;
+        c.attributes.coingecko_coin_id = cgId;
+        data.push(c);
+      }
+      return okJson({ data, included: t.included });
     }
     if (p === '/onchain/networks/solana/new_pools' || p === '/onchain/networks/solana/trending_pools') return okJson(fx('new'));
     if (p.endsWith('/info') && !p.includes(STRANGER)) return okJson({ data: { attributes: { mint_authority: 'no', freeze_authority: 'no', holders: { count: 50 } } } });
@@ -322,6 +360,31 @@ describe('GET /v1/radar', () => {
   });
   it('400 for a bad kind', async () => {
     expect((await call('GET', '/v1/radar?kind=hot')).status).toBe(400);
+  });
+});
+
+describe('GET /v1/radar?kind=seeker', () => {
+  it('puts the real SKR first, then only unlisted tokens that copy its ticker, each flagged', async () => {
+    const r = await call('GET', '/v1/radar?kind=seeker');
+    expect(r.status).toBe(200);
+    expect(r.body.real).toMatchObject({ mint: REAL_SKR, symbol: 'SKR', coingeckoId: 'seeker' });
+    const [first, ...copies] = r.body.pools;
+    expect(first).toMatchObject({ mint: REAL_SKR, role: 'real' });
+    expect(first.level === 'high').toBe(false);
+    // Most liquid copy first; the listed "Skyrim Coin" and the "SEEKR" ticker are not copies.
+    expect(copies.map((c: { mint: string }) => c.mint)).toEqual([FAKE_SKR, FAKE_SKR2]);
+    for (const c of copies) {
+      expect(c.role).toBe('copycat');
+      expect(['caution', 'high']).toContain(c.level);
+      expect(c.headline).toMatch(/red flag/);
+    }
+    expect(r.body.attribution.text).toBe('Powered by CoinGecko API');
+  });
+  it('502 when CoinGecko cannot say which SKR is the real one', async () => {
+    cgFailMatch = '/search';
+    const r = await call('GET', '/v1/radar?kind=seeker');
+    expect(r.status).toBe(502);
+    expect(r.body).toMatchObject({ error: 'upstream_error' });
   });
 });
 
