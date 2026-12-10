@@ -1,5 +1,5 @@
 import { describe, expect, it } from './expect';
-import { assess, headline, VerdictInput } from '../src/verdict';
+import { assess, headline, isTrustedListing, VerdictInput } from '../src/verdict';
 
 // Real snapshots taken from CoinGecko on-chain data on 2026-12-09.
 const BONK: VerdictInput = {
@@ -286,6 +286,12 @@ describe('established protocol tokens with planned emissions', () => {
     expect(r?.severity).toBe('warn');
     expect(v.reasons.filter((x) => x.severity === 'bad').length).toBe(0);
   });
+  it('stays "lower risk" when its liquidity dips just under $500k (no flapping alerts)', () => {
+    // Live 2026-12-10: $492k liquidity made SKR flip to Caution on three issuer-explained warnings.
+    const v = assess({ ...SKR, liquidityUsd: 492_446 });
+    expect(v.level).toBe('low');
+    expect(v.reasons.some((r) => r.code === 'LIQUIDITY_THIN_VS_FDV')).toBe(false);
+  });
   it('still flags an unlisted young token with live minting', () => {
     const v = assess({ ...SKR, coingeckoCoinId: null, gtVerified: false, marketAgeHours: 30, holdersCount: 800 });
     expect(v.reasons.find((x) => x.code === 'MINT_AUTHORITY')?.severity).toBe('bad');
@@ -325,6 +331,30 @@ describe('several warnings add up', () => {
       gtScore: 75, gtVerified: false, coingeckoCoinId: null,
     });
     expect(v.reasons.filter((r) => r.severity === 'warn').length >= 3).toBe(true);
+    expect(v.level).toBe('caution');
+  });
+});
+
+describe('calibration (independent review, 2026-12-10)', () => {
+  // Bonk 2.0 snapshot: listed, 2.8 years old, $6.2k liquidity, hardly traded.
+  const BONK2: VerdictInput = {
+    mint: '6yiDKPDbqWLGAEBkDvVg6UNrKsLsPVkLbA1TJo4KCdzP', hasMarket: true, liquidityUsd: 6_187, fdvUsd: 40_000,
+    volume24hUsd: 300, marketAgeHours: 24_349, mintAuthority: false, freezeAuthority: false, honeypot: 'unknown',
+    coingeckoCoinId: 'bonk-2-0',
+  };
+  it('a long-dead listed coin with $6k liquidity is never "lower risk"', () => {
+    expect(assess(BONK2).level).toBe('caution');
+  });
+  it('a CoinGecko listing only counts after a week of trading', () => {
+    const fresh: VerdictInput = { mint: 'TWOxxxxpump', hasMarket: true, liquidityUsd: 90_000, marketAgeHours: 15, coingeckoCoinId: 'two' };
+    expect(isTrustedListing(fresh)).toBe(false);
+    expect(assess(fresh).reasons.some((r) => r.code === 'LISTED')).toBe(false);
+    expect(isTrustedListing({ ...fresh, marketAgeHours: 8 * 24 })).toBe(true);
+    expect(isTrustedListing(BONK)).toBe(true);
+    expect(isTrustedListing({ ...BONK, coingeckoCoinId: null })).toBe(false);
+  });
+  it('real warning signs still add up to caution', () => {
+    const v = assess({ mint: 'x', hasMarket: true, liquidityUsd: 80_000, top10Pct: 60, devHoldingPct: 8, change24hPct: -35 });
     expect(v.level).toBe('caution');
   });
 });

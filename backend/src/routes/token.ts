@@ -6,7 +6,7 @@ import { attribution, Env, HttpError, num, round } from '../http';
 import { findImpostorOf, ListedCoin } from '../impostor';
 import { chartPoints, holdersChange, parseInfo, parseTokenMarket } from '../market';
 import { MintAccount, readMint, token2022Json } from '../token2022';
-import { assess, headline, Level, Reason, Verdict } from '../verdict';
+import { assess, headline, isTrustedListing, Level, Reason, Verdict, VerdictInput } from '../verdict';
 import { EXIT_DEFAULT_USD, exitForUsd } from './exit';
 
 const WSOL = 'So11111111111111111111111111111111111111112';
@@ -114,7 +114,7 @@ export async function buildToken(env: Env, mint: string, ctx?: ExecutionContext)
 
   const holdersChange7d = holdersChange(hc);
 
-  const assessed: Verdict = assess({
+  const input: VerdictInput = {
     mint,
     hasMarket,
     priceUsd: m?.priceUsd,
@@ -137,7 +137,8 @@ export async function buildToken(env: Env, mint: string, ctx?: ExecutionContext)
     token2022,
     impostorOf: impostor ? { symbol: impostor.symbol, name: impostor.name } : null,
     exit: exit ? { routeFound: exit.routeFound, priceImpactPct: exit.priceImpactPct, inUsd: EXIT_DEFAULT_USD } : null,
-  });
+  };
+  const assessed: Verdict = assess(input);
   const verdict = infoFailed ? withPartialData(assessed) : assessed;
 
   return {
@@ -146,8 +147,8 @@ export async function buildToken(env: Env, mint: string, ctx?: ExecutionContext)
     // A CoinGecko-listed coin is shown with its official ticker in capitals (BONK, not "Bonk"), so the
     // real token never looks like its copycats.
     symbol: coingeckoCoinId && symbol ? String(symbol).toUpperCase() : symbol,
-    /** True when this exact address is the coin CoinGecko lists (not just a token with the same name). */
-    listed: !!coingeckoCoinId,
+    /** True when this exact address is the coin CoinGecko lists and the listing is trustworthy (established, or trading for a week). */
+    listed: isTrustedListing(input),
     /** How long the token has been trading (its oldest pool), which can be older than the main pool. */
     marketAgeHours: m?.marketAgeHours === null || m?.marketAgeHours === undefined ? null : Math.round(m.marketAgeHours * 10) / 10,
     imageUrl: info?.imageUrl ?? m?.imageUrl ?? null,

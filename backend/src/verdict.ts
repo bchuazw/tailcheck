@@ -69,6 +69,8 @@ export interface VerdictInput {
 export const T = {
   liquidityVeryLow: 5_000,
   liquidityLow: 50_000,
+  lowerRiskMinLiquidity: 25_000, // never "Lower risk" below this much liquidity
+  listedTrustHours: 7 * 24, // a CoinGecko listing counts as a trust signal after a week of trading
   liquidityDeep: 1_000_000,
   thinVsFdvRatio: 0.02, // liquidity < 2% of FDV ...
   thinVsFdvMaxLiquidity: 500_000, // ... only flagged for small markets
@@ -211,6 +213,24 @@ export function isEstablished(i: VerdictInput): boolean {
   const mature = isNum(i.marketAgeHours) && i.marketAgeHours >= 90 * 24;
   const liquid = isNum(i.liquidityUsd) && i.liquidityUsd >= 100_000;
   return listedAndVerified && broad && mature && liquid;
+}
+
+/**
+ * A CoinGecko listing that is worth trusting: an established token, or a listed coin that has been
+ * trading for at least a week. Brand-new listings (CoinGecko tracks some launchpad tokens within
+ * hours) are not treated as "the real one" or as a good sign yet.
+ */
+export function isTrustedListing(i: VerdictInput): boolean {
+  if (!i.coingeckoCoinId) return false;
+  if (isEstablished(i)) return true;
+  return isNum(i.marketAgeHours) && i.marketAgeHours >= T.listedTrustHours;
+}
+
+/** Warnings that only explain an issuer's known powers on an established token (not real warning signs). */
+function isSoftWarning(r: Reason): boolean {
+  if (r.severity !== 'warn') return false;
+  if (r.code === 'MINT_AUTHORITY' || r.code === 'FREEZE_AUTHORITY' || r.code === 'PERMANENT_DELEGATE') return true; // 'warn' only when issuer-explained
+  return r.code === 'TOP10_CONCENTRATED' && r.points === POINTS.TOP10_WARN_ESTABLISHED;
 }
 
 const fmtBps = (bps: number) => `${Number((bps / 100).toFixed(2))}%`;
@@ -375,7 +395,8 @@ export function assess(i: VerdictInput): Verdict {
     } else if (L >= T.liquidityDeep) {
       add('LIQUIDITY_DEEP', 'good', 'Deep liquidity', `${fmtUsd(L)} is available to trade against, so normal-sized trades barely move the price.`);
     }
-    if (isNum(i.fdvUsd) && i.fdvUsd > 0 && L < T.thinVsFdvMaxLiquidity && L >= T.liquidityVeryLow && L / i.fdvUsd < T.thinVsFdvRatio) {
+    // Established tokens (deep, broad, long-running markets) are judged on those instead.
+    if (!established && isNum(i.fdvUsd) && i.fdvUsd > 0 && L < T.thinVsFdvMaxLiquidity && L >= T.liquidityVeryLow && L / i.fdvUsd < T.thinVsFdvRatio) {
       add(
         'LIQUIDITY_THIN_VS_FDV',
         'warn',
@@ -520,13 +541,14 @@ export function assess(i: VerdictInput): Verdict {
       add('GT_SCORE_HIGH', 'good', 'High CoinGecko trust score', `GeckoTerminal's trust score is ${Math.round(i.gtScore)}/100.`);
     }
   }
-  if (i.coingeckoCoinId || i.gtVerified === true) {
+  const trustedListing = isTrustedListing(i);
+  if (trustedListing || (!i.coingeckoCoinId && i.gtVerified === true)) {
     add(
       'LISTED',
       'good',
-      i.coingeckoCoinId ? 'Listed on CoinGecko' : 'Verified on GeckoTerminal',
-      i.coingeckoCoinId
-        ? 'CoinGecko tracks this token as a listed coin, which requires a basic review of the project.'
+      trustedListing ? 'Listed on CoinGecko' : 'Verified on GeckoTerminal',
+      trustedListing
+        ? 'CoinGecko tracks this token as a listed coin, and it has an established trading history.'
         : "The token's info has been verified on GeckoTerminal.",
     );
   }
@@ -536,13 +558,15 @@ export function assess(i: VerdictInput): Verdict {
   reasons.sort((a, b) => order[a.severity] - order[b.severity]);
   const bad = reasons.filter((r) => r.severity === 'bad').length;
   const warn = reasons.filter((r) => r.severity === 'warn').length;
+  const hardWarn = reasons.filter((r) => r.severity === 'warn' && !isSoftWarning(r)).length;
   const riskScore = Math.max(0, Math.min(100, Math.round(score)));
 
   let level: Level;
   if (i.honeypot === 'yes' || delegateTrap) level = 'high';
   else if (!i.hasMarket) level = 'unknown';
   else if (bad >= 2 || riskScore >= T.highScore) level = 'high';
-  else if (bad === 1 || riskScore >= T.cautionScore || warn >= 3) level = 'caution';
+  else if (bad === 1 || riskScore >= T.cautionScore || hardWarn >= 3) level = 'caution';
+  else if (isNum(i.liquidityUsd) && i.liquidityUsd < T.lowerRiskMinLiquidity) level = 'caution'; // too thin to call lower risk
   else level = 'low';
 
   return { level, riskScore, headline: headline(level, bad, warn), reasons };
