@@ -136,7 +136,7 @@ export const Tech: React.FC<{beat: Beat}> = ({beat}) => {
   const f = useCurrentFrame();
   const {fps} = useVideoConfig();
   const at = (w: string, n = 0) => sec(wordAt(beat, w, n));
-  const tApp = at('native'), tMwa = at('Seeker'), tProxy = at('proxy'), tCg = at('CoinGecko'), tKey = at('key'), t97 = at('ninety'), tEvery = at('ninety') + 24;
+  const tApp = at('native'), tMwa = at('Seeker'), tProxy = at('proxy'), tCg = at('CoinGecko'), tKey = at('key'), t97 = at('hundred') - 12, tEvery = at('hundred') + 24;
   const exitAt = sec(beat.dur) - 12;
   const out = interpolate(f, [exitAt, exitAt + 10], [1, 0], clamp);
 
@@ -169,7 +169,7 @@ export const Tech: React.FC<{beat: Beat}> = ({beat}) => {
     );
   };
   const keyS = spring({frame: f - tKey, fps, config: {damping: 14}});
-  const n = Math.round(interpolate(f, [t97, t97 + 30], [0, 97], clamp));
+  const n = Math.round(interpolate(f, [t97, t97 + 30], [0, 101], clamp));
   const evS = spring({frame: f - tEvery, fps, config: {damping: 15}});
   const kS = spring({frame: f - 2, fps, config: {damping: 200}});
 
@@ -198,7 +198,7 @@ export const Tech: React.FC<{beat: Beat}> = ({beat}) => {
             <div style={{fontFamily: inter, fontWeight: 600, fontSize: 26, color: C.text}}>tests passing</div>
           </div>
           <div style={{display: 'flex', flexWrap: 'wrap', gap: 5, marginTop: 14}}>
-            {Array.from({length: 97}).map((_, i) => (
+            {Array.from({length: 101}).map((_, i) => (
               <div key={i} style={{width: 15, height: 15, borderRadius: 4, background: i < n ? C.mint : 'rgba(255,255,255,0.08)'}} />
             ))}
           </div>
@@ -215,7 +215,7 @@ export const Tech: React.FC<{beat: Beat}> = ({beat}) => {
         </div>
       )}
       <Captions beat={beat} layout="center" />
-      <Sequence from={t97} durationInFrames={30}><Audio src={staticFile('sfx/tick.wav')} volume={0.5} /></Sequence>
+      <Sequence from={t97} durationInFrames={45}><Audio src={staticFile('sfx/tick.wav')} volume={0.5} /></Sequence>
       {[tApp, tProxy, tCg, tMwa].map((t, i) => (
         <Sequence key={i} from={t + 3} durationInFrames={10}><Audio src={staticFile('sfx/pop.wav')} volume={0.25} /></Sequence>
       ))}

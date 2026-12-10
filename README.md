@@ -8,7 +8,7 @@ Built for **Long Tail: a CoinGecko API hackathon on Solana** (Superteam Earn), S
 |---|---|---|---|---|---|
 | ![Check](docs/screens/01-check.png) | ![Search](docs/screens/08-search.png) | ![Copycat verdict](docs/screens/02-high-risk.png) | ![Crypto safety basics](docs/screens/07-guide.png) | ![Radar](docs/screens/04-radar.png) | ![Watchlist](docs/screens/05-watchlist.png) |
 
-**Download the APK:** [tailcheck.apk (latest release)](https://github.com/bchuazw/tailcheck/releases/latest/download/tailcheck.apk) · **Demo video (2 min):** [youtu.be/wXvyodF7s0s](https://youtu.be/wXvyodF7s0s) · **API:** `https://tailcheck-api.brian-aa8.workers.dev`
+**Download the APK:** [tailcheck.apk (latest release)](https://github.com/bchuazw/tailcheck/releases/latest/download/tailcheck.apk) · **Demo video (2½ min):** [youtu.be/5vJSR8PxvE0](https://youtu.be/5vJSR8PxvE0) · **API:** `https://tailcheck-api.brian-aa8.workers.dev`
 
 ---
 
@@ -130,7 +130,7 @@ Seeker / Android phone                         Cloudflare Worker (backend/)     
 ./gradlew testDebugUnitTest             # address extraction + alert rules
 
 # Backend
-cd backend && npm install && npm test   # 97 tests: verdict engine, routes, burn safety, SIWS verification
+cd backend && npm install && npm test   # 101 tests: verdict engine, routes, burn safety, SIWS verification
 npx wrangler secret put COINGECKO_API_KEY
 npx wrangler deploy
 ```

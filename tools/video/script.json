@@ -15,7 +15,7 @@
   {
    "id": "v03-copycat",
    "title": "Copycats, caught",
-   "caption": "Type a name: copycats are flagged before you open them.\n'Not the real BONK', trading hidden, one tap to the real one.",
+   "caption": "Type a name: copycats are flagged before you open them.\n'Not the real SKR', trading hidden, one tap to the real one.",
    "narration": "Type a name, and Tailcheck flags copycats before you even open them. This one copies SKR, and even calls itself Seeker. Tailcheck says it is not the real SKR, hides trading, and takes you to the real one that CoinGecko lists."
   },
   {
@@ -57,8 +57,8 @@
   {
    "id": "v10-built",
    "title": "How it's built",
-   "caption": "Kotlin + Jetpack Compose · Seeker Connect (MWA)\nCloudflare proxy: no API key in the APK\nCoinGecko on-chain API · 97 backend tests",
-   "narration": "Under the hood: a native Kotlin app on Seeker Connect, a small proxy that keeps the CoinGecko key off the phone, and ninety-seven tests that keep every verdict honest."
+   "caption": "Kotlin + Jetpack Compose · Seeker Connect (MWA)\nCloudflare proxy: no API key in the APK\nCoinGecko on-chain API · 101 backend tests",
+   "narration": "Under the hood: a native Kotlin app on Seeker Connect, a small proxy that keeps the CoinGecko key off the phone, and a hundred and one tests that keep every verdict honest."
   },
   {
    "id": "v11-close",

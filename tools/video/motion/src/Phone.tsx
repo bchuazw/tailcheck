@@ -5,7 +5,7 @@ import {C, clamp, FPS, inter, sec} from './theme';
 /** A piece of screen recording: play `from`→`to` at `rate`, or hold the frame at `from` for `hold` seconds. */
 export type Seg = {clip: string; from: number; to?: number; rate?: number; hold?: number};
 /** A spotlight on part of the screen. `c0`/`c1` are clip seconds inside segment `seg` (or seconds into a hold). */
-export type Callout = {seg: number; c0: number; c1: number; box: [number, number, number, number]; label: string; tone?: 'mint' | 'red'; zoom?: number; below?: boolean; sfx?: 'alert' | 'scan' | 'success' | 'click' | 'pop'};
+export type Callout = {seg: number; c0: number; c1: number; box: [number, number, number, number]; label: string; tone?: 'mint' | 'red'; zoom?: number; below?: boolean; sfx?: 'alert' | 'scan' | 'success' | 'click' | 'pop' | 'stamp'};
 
 /** Covers part of the screen with a plain label (used to title the devnet test wallet honestly). */
 export type Mask = {seg: number; c0: number; c1: number; box: [number, number, number, number]; text: string};
@@ -54,7 +54,11 @@ export const Phone: React.FC<{segs: Seg[]; callouts: Callout[]; masks?: Mask[]; 
   const cs = callouts.map((c) => {
     const a = sec(localOf(placed, c.seg, c.c0));
     const b = sec(localOf(placed, c.seg, c.c1));
-    const w = interpolate(f, [a, a + 14, b - 6, b + 10], [0, 1, 1, 0], {...clamp, easing: (x) => x * x * (3 - 2 * x)});
+    // finish fading out before the segment cuts to a different screen
+    const segEnd = sec(placed[c.seg].start + placed[c.seg].len);
+    const isLast = c.seg === placed.length - 1;
+    const e = isLast ? b + 10 : Math.max(a + 31, Math.min(b + 10, segEnd));
+    const w = interpolate(f, [a, a + 14, e - 16, e], [0, 1, 1, 0], {...clamp, easing: (x) => x * x * (3 - 2 * x)});
     return {c, a, b, w};
   });
   let wsum = 0, fx = 0, fy = 0, zoom = 1;
