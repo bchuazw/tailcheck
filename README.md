@@ -59,6 +59,7 @@ Thresholds are set per token, and a test alert confirms notifications work. A **
 - Long-press shortcuts on the app icon: *Scan QR*, *Paste & check*, *Watchlist*.
 - A **Quick Settings tile**: pull down the shade and tap *Check token*.
 - Deep links (`tailcheck://token/<mint>`), dark and light themes, and haptic warnings.
+- **Solana dApp Store ready:** the listing kit in [`dapp-store/`](dapp-store/config.yaml) (publisher and app details, icon, banner, feature graphic, screenshots, release notes, testing instructions) publishes with `npx @solana-mobile/dapp-store-cli`.
 
 ## How it compares
 
