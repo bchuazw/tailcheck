@@ -31,6 +31,7 @@ Most Solana tokens live in the long tail: thousands of new launches a day, most 
 
 **2. Radar: what's moving, already risk-checked**
 Trending and brand-new Solana pools from CoinGecko, each scored by the same rules (a quick check from the pool data; opening a token runs the full check), with high-risk tokens hidden by default.
+- **Seeker tab:** SKR is the Solana Mobile ecosystem token, airdropped to Seeker owners, so fake SKR is aimed straight at them. The tab shows the real SKR (taken from CoinGecko's listing) next to every token copying its ticker right now (CoinGecko on-chain pool search), each flagged "Not the real $SKR" and one tap from its full check.
 
 **3. Watchlist alerts that reach your pocket**
 Watch any token and Tailcheck re-checks it in the background (about every 15 minutes, Android's shortest interval for background work). It sends a notification when:
@@ -82,7 +83,7 @@ CoinGecko data is the core of every screen, through the CoinGecko Pro API (Analy
 | Feature | CoinGecko endpoints |
 |---|---|
 | Verdict and token page | `/onchain/networks/solana/tokens/{addr}/info` (GT score, holders and distribution, mint/freeze authority, honeypot, developer holding), `/tokens/{addr}?include=top_pools`, `/tokens/{addr}/holders_chart`, pool `/ohlcv/hour` |
-| Radar | `/onchain/networks/solana/trending_pools`, `/new_pools` |
+| Radar | `/onchain/networks/solana/trending_pools`, `/new_pools`; Seeker tab: `/search` + `/coins/seeker` (the real SKR), `/onchain/search/pools` (copies) |
 | Watchlist, widget, alerts, wallet valuation | `/onchain/networks/solana/tokens/multi/{addrs}`, `/onchain/simple/networks/solana/token_price/{addrs}` |
 | Name search and copycat detection | `/search`, `/coins/{id}` (listed Solana address), `/onchain/search/pools` |
 | Shared pool links | `/onchain/networks/solana/pools/{addr}` |
@@ -117,7 +118,7 @@ Seeker / Android phone                         Cloudflare Worker (backend/)     
 
 1. Install [tailcheck.apk](https://github.com/bchuazw/tailcheck/releases/latest/download/tailcheck.apk) on a Seeker or any Android 8+ phone. You need a Solana wallet app for the wallet features (Seed Vault Wallet, Phantom, Solflare, …). On an emulator, Solana Mobile's *fakewallet* works.
 2. **Check:** type *skr* or *bonk*: the real coin is listed first and copycats are flagged (open one: "Not the real $SKR", trading hidden). Or tap *Try one → A copycat BONK*, or paste any pump.fun link. Then scroll: chart, safety checks, market, holders, links. Tap **Share** for the verdict card.
-3. **Radar:** switch between *Trending* and *Just launched*, and turn *Hide high risk* off to see what it filters.
+3. **Radar:** switch between *Trending* and *Just launched*, and turn *Hide high risk* off to see what it filters. Open the *Seeker* tab: the real SKR next to the tokens copying it.
 4. **Watch & alert** on any token. In *Watchlist*, tap *Send test alert*, then *Add widget*; the sliders icon sets each token's thresholds.
 5. **Wallet:** tap *Connect wallet* (*Connect with Seeker* on a Seeker) and approve the Sign In With Solana request. Your holdings get verdicts. If you have empty token accounts, **Clean up** reclaims their SOL after you approve in your wallet. Without a wallet, paste any address under *Or look up any wallet*.
 6. Long-press the app icon for shortcuts, and add the *Check token* tile in Quick Settings.
@@ -130,7 +131,7 @@ Seeker / Android phone                         Cloudflare Worker (backend/)     
 ./gradlew testDebugUnitTest             # address extraction + alert rules
 
 # Backend
-cd backend && npm install && npm test   # 101 tests: verdict engine, routes, burn safety, SIWS verification
+cd backend && npm install && npm test   # 103 tests: verdict engine, routes, burn safety, SIWS verification
 npx wrangler secret put COINGECKO_API_KEY
 npx wrangler deploy
 ```

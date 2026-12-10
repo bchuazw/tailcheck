@@ -50,12 +50,13 @@ release:
         rules and a "?" next to every term. Connect your wallet with Sign In With Solana
         to see the risk of everything you hold and reclaim SOL locked in empty or worthless token accounts.
         Information, not financial advice. Powered by CoinGecko API.
-      new_in_version: First release (1.3.1).
+      new_in_version: First release (1.3.2). Radar has a Seeker tab with the real SKR and every token copying it.
       saga_features: Camera QR scanning, push alerts, home-screen widget, Quick Settings tile, Mobile Wallet Adapter with Sign In With Solana, Seeker Genesis Token detection.
 solana_mobile_dapp_publisher_portal:
   google_store_package: com.tailcheck
   testing_instructions: >
     Open the app and type "skr": the real SKR is listed first and a copycat is flagged; open it to see
-    "Not the real $SKR". Radar lists trending and just-launched Solana pools with risk.
+    "Not the real $SKR". Radar lists trending and just-launched Solana pools with risk; its Seeker tab shows
+    the real SKR next to every token copying its ticker.
     Watchlist -> "Send test alert" shows a notification. Wallet -> Connect wallet signs a free
     Sign In With Solana message; "Or look up any wallet" works without connecting.

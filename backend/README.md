@@ -32,7 +32,7 @@ scripts/local-call.ts           call the Worker handler in Node with .dev.vars (
 
 ```bash
 npm install
-npm test                 # node:test + tsx (101 tests)
+npm test                 # node:test + tsx (103 tests)
 npm run typecheck
 npx wrangler deploy
 ```
