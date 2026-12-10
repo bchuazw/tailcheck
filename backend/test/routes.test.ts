@@ -549,8 +549,8 @@ describe('POST /v1/siws/verify', () => {
   const { publicKey, privateKey } = generateKeyPairSync('ed25519');
   const raw = publicKey.export({ format: 'der', type: 'spki' }).subarray(-32);
   const addr = getAddressDecoder().decode(new Uint8Array(raw));
-  const msg = (domain = SIWS_DOMAIN, who = addr) =>
-    Buffer.from(`${domain} wants you to sign in with your Solana account:\n${who}\n\nSign in to Tailcheck\n\nIssued At: 2026-12-09T00:00:00Z`);
+  const msg = (domain = SIWS_DOMAIN, who = addr, issued: string | null = new Date().toISOString()) =>
+    Buffer.from(`${domain} wants you to sign in with your Solana account:\n${who}\n\nSign in to Tailcheck${issued ? `\n\nIssued At: ${issued}` : ''}`);
   const signed = (m: Buffer) => ({ address: addr, signedMessage: m.toString('base64'), signature: edSign(null, m, privateKey).toString('base64') });
 
   it('verifies a valid signature and checks the SGT', async () => {
@@ -558,7 +558,7 @@ describe('POST /v1/siws/verify', () => {
     expect(r.status).toBe(200);
     expect(r.body).toMatchObject({ verified: true, seekerGenesis: false });
   });
-  it('rejects a bad signature, a wrong domain and someone else’s address', async () => {
+  it('rejects a bad signature, a wrong domain, someone else’s address and an old or undated sign-in', async () => {
     const good = signed(msg());
     const bad = await call('POST', '/v1/siws/verify', { ...good, signature: Buffer.alloc(64, 7).toString('base64') });
     expect(bad.body).toMatchObject({ verified: false, seekerGenesis: false, reason: 'bad_signature' });
@@ -570,6 +570,14 @@ describe('POST /v1/siws/verify', () => {
     expect(other.body).toMatchObject({ verified: false, reason: 'address_not_in_message' });
     const wrongKey = await call('POST', '/v1/siws/verify', { ...good, address: OWNER });
     expect(wrongKey.body).toMatchObject({ verified: false });
+    const replayed = await call('POST', '/v1/siws/verify', signed(msg(SIWS_DOMAIN, addr, new Date(Date.now() - 2 * 3600_000).toISOString())));
+    expect(replayed.body).toMatchObject({ verified: false, reason: 'expired' });
+    const future = await call('POST', '/v1/siws/verify', signed(msg(SIWS_DOMAIN, addr, new Date(Date.now() + 3600_000).toISOString())));
+    expect(future.body).toMatchObject({ verified: false, reason: 'expired' });
+    const undated = await call('POST', '/v1/siws/verify', signed(msg(SIWS_DOMAIN, addr, null)));
+    expect(undated.body).toMatchObject({ verified: false, reason: 'issued_at_missing' });
+    const javaInstant = await call('POST', '/v1/siws/verify', signed(msg(SIWS_DOMAIN, addr, new Date().toISOString().replace('Z', '123456Z'))));
+    expect(javaInstant.body).toMatchObject({ verified: true });
   });
   it('validates the body', async () => {
     expect((await call('POST', '/v1/siws/verify', { address: 'nope', signedMessage: 'aGk=', signature: 'aGk=' })).body).toMatchObject({ error: 'invalid_address' });

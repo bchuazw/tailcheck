@@ -11,7 +11,19 @@ export const SIWS_DOMAIN = 'tailcheck.pages.dev';
 export const SIWS_DOMAINS = [SIWS_DOMAIN, 'tailcheck-api.brian-aa8.workers.dev'];
 const MAX_MESSAGE_BYTES = 4096;
 
-type Failure = 'bad_signature' | 'malformed' | 'address_not_in_message' | 'domain_not_in_message';
+type Failure = 'bad_signature' | 'malformed' | 'address_not_in_message' | 'domain_not_in_message' | 'issued_at_missing' | 'expired';
+
+/** A sign-in is only accepted shortly after it was signed, so an old signature can't be replayed. */
+const MAX_AGE_MS = 60 * 60 * 1000;
+const MAX_CLOCK_SKEW_MS = 10 * 60 * 1000;
+
+/** The message's "Issued At" time in ms, or null when it has none. */
+export function issuedAtMs(text: string): number | null {
+  const m = /^Issued At: (\S+)$/m.exec(text);
+  if (!m) return null;
+  const t = Date.parse(m[1]);
+  return Number.isFinite(t) ? t : null;
+}
 
 function b64(s: string): Uint8Array | null {
   try {
@@ -51,6 +63,10 @@ export async function verifySiws(env: Env, body: unknown) {
   const text = new TextDecoder().decode(message);
   if (!text.includes(address)) return fail('address_not_in_message');
   if (!SIWS_DOMAINS.some((d) => text.includes(d))) return fail('domain_not_in_message');
+  const issued = issuedAtMs(text);
+  if (issued === null) return fail('issued_at_missing');
+  const now = Date.now();
+  if (issued < now - MAX_AGE_MS || issued > now + MAX_CLOCK_SKEW_MS) return fail('expired');
 
   const accounts = await fetchTokenAccounts(env, 'mainnet', address);
   const sgt = await seekerGenesisMints(env, accounts);
