@@ -4,9 +4,9 @@
 
 Built for **Long Tail: a CoinGecko API hackathon on Solana** (Superteam Earn), Seeker Mobile Apps track. All code in this repository was written from 1 December 2026 onwards, starting from the official `solana-mobile` Kotlin template.
 
-| Check | Search flags copycats | Not the real coin | Beginner guide | Radar | Watchlist |
+| Check | Search flags copycats | Not the real coin | Beginner guide | Radar: Seeker tab | Watchlist |
 |---|---|---|---|---|---|
-| ![Check](docs/screens/01-check.png) | ![Search](docs/screens/08-search.png) | ![Copycat verdict](docs/screens/02-high-risk.png) | ![Crypto safety basics](docs/screens/07-guide.png) | ![Radar](docs/screens/04-radar.png) | ![Watchlist](docs/screens/05-watchlist.png) |
+| ![Check](docs/screens/01-check.png) | ![Search](docs/screens/08-search.png) | ![Copycat verdict](docs/screens/02-high-risk.png) | ![Crypto safety basics](docs/screens/07-guide.png) | ![Radar: Seeker tab](docs/screens/09-seeker.png) | ![Watchlist](docs/screens/05-watchlist.png) |
 
 **Download the APK:** [tailcheck.apk (latest release)](https://github.com/bchuazw/tailcheck/releases/latest/download/tailcheck.apk) · **Demo video (2½ min):** [youtu.be/5vJSR8PxvE0](https://youtu.be/5vJSR8PxvE0) · **API:** `https://tailcheck-api.brian-aa8.workers.dev`
 

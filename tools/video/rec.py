@@ -236,7 +236,17 @@ def v08():  # 3 rules card + the 2-minute guide
         adb('shell', 'input', 'swipe', '900', '1100', '150', '1100', '300'); wait(2.5)
 
 
-SCENES.update({'v03s': v03s, 'v01': v01, 'v02': v02, 'v03': v03, 'v04': v04, 'v05': v05, 'v06': v06, 'v07': v07, 'v08': v08})
+def v06n():  # 1.3.2 Radar: trending (high risk hidden) -> Seeker tab -> open a fake SKR
+    home_app('Radar')
+    tap('^Trending$', 2); wait(5)
+    with Rec('v06n-radar'):
+        wait(2.5); swipe(1700, 1100, 900); wait(1.5); swipe(1100, 1700, 900); wait(1.5)
+        at(905, 485); wait(6.5)              # Seeker tab
+        at(540, 1560); wait(4.5)             # the first fake SKR
+        swipe(1500, 1250, 700); wait(1.2); swipe(1250, 1500, 700); wait(2)
+
+
+SCENES.update({'v03s': v03s, 'v01': v01, 'v02': v02, 'v03': v03, 'v04': v04, 'v05': v05, 'v06': v06, 'v07': v07, 'v08': v08, 'v06n': v06n})
 
 if __name__ == '__main__':
     for s in sys.argv[1:]:

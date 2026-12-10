@@ -223,6 +223,7 @@ private fun RadarRow(p: RadarPool, subline: String? = null, sublineColor: Color?
                 )
                 Caption("Liquidity ${Fmt.value(p.liquidityUsd)} · ${Fmt.value(p.volume24hUsd)} traded · ${Fmt.age(p.ageHours)} old", maxLines = 2)
             }
+            Spacer(Modifier.width(10.dp))
             Column(horizontalAlignment = Alignment.End) {
                 Text(Fmt.usd(p.priceUsd), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                 // Neutral: green gains next to "Lower risk" read like a buy signal.
