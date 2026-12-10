@@ -3,8 +3,8 @@
 # The publisher keypair and the on-chain NFT addresses are created at publish time; they are not part of this repo.
 publisher:
   name: Tailcheck
-  website: https://github.com/bchuazw/tailcheck
-  email: REPLACE_WITH_PUBLISHER_EMAIL
+  website: https://tailcheck.pages.dev
+  email: REPLACE_WITH_PUBLISHER_EMAIL  # the publisher's contact email: fill in at publish time (kept out of the public repo)
 app:
   name: Tailcheck
   android_package: com.tailcheck
@@ -12,7 +12,7 @@ app:
     license_url: https://github.com/bchuazw/tailcheck/blob/main/LICENSE
     copyright_url: https://github.com/bchuazw/tailcheck/blob/main/LICENSE
     privacy_policy_url: https://github.com/bchuazw/tailcheck/blob/main/PRIVACY.md
-    website: https://github.com/bchuazw/tailcheck
+    website: https://tailcheck.pages.dev
   media:
     - purpose: icon
       uri: media/icon-512.png
@@ -38,20 +38,24 @@ release:
   catalog:
     en-US:
       name: Tailcheck
-      short_description: Check Solana tokens before you buy. Plain-language risk verdicts, alerts and wallet clean-up.
+      short_description: Check any Solana token from any app. Copycats, can't-sell traps and risk alerts in plain English.
       long_description: >
-        Tailcheck turns CoinGecko's on-chain data into a plain-language risk verdict for any Solana token.
-        Scan a QR code, paste an address or share a link from any app and see in seconds whether the creator
-        can still mint or freeze tokens, who holds the supply, how much liquidity there is, how new the token
-        is and whether it already spiked today. Watch tokens and get push alerts when prices swing, liquidity is
-        pulled or minting turns back on, with a home-screen widget. Connect your wallet with Sign In With Solana
+        Tailcheck is the safety check in your phone's share sheet. It turns CoinGecko's on-chain data into a
+        plain-language risk verdict for any Solana token: share a link from X, Telegram or your browser, scan a QR
+        code, paste an address or search a name, and see in seconds whether it is a copycat of a listed coin,
+        whether you could actually sell it (a live Jupiter quote), whether the creator can still mint or freeze
+        tokens or uses Token-2022 traps, who holds the supply, how much liquidity there is and how new it is.
+        Watch tokens and get alerts when prices swing, liquidity is pulled, minting turns back on or the verdict
+        gets worse, with a home-screen widget and a Quick Settings tile. New to crypto? A 2-minute guide, 3 simple
+        rules and a "?" next to every term. Connect your wallet with Sign In With Solana
         to see the risk of everything you hold and reclaim SOL locked in empty or worthless token accounts.
         Information, not financial advice. Powered by CoinGecko API.
-      new_in_version: First release.
+      new_in_version: First release (1.3.1).
       saga_features: Camera QR scanning, push alerts, home-screen widget, Quick Settings tile, Mobile Wallet Adapter with Sign In With Solana, Seeker Genesis Token detection.
 solana_mobile_dapp_publisher_portal:
   google_store_package: com.tailcheck
   testing_instructions: >
-    Open the app, tap "Try one" -> SKR to see a verdict. Radar lists trending and new Solana pools with risk.
-    Watchlist -> sliders -> "Send a test alert" shows a notification. Wallet -> Connect with Seeker signs a free
+    Open the app and type "skr": the real SKR is listed first and a copycat is flagged; open it to see
+    "Not the real $SKR". Radar lists trending and just-launched Solana pools with risk.
+    Watchlist -> "Send test alert" shows a notification. Wallet -> Connect wallet signs a free
     Sign In With Solana message; "Or look up any wallet" works without connecting.

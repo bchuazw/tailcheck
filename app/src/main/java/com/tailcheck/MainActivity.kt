@@ -160,8 +160,17 @@ class MainActivity : ComponentActivity() {
             else -> null
         }
         if (target != null) pending.value = target
-        else if (intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_PROCESS_TEXT)
-            android.widget.Toast.makeText(this, "No Solana token address found in what you shared.", android.widget.Toast.LENGTH_LONG).show()
+        else if (intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_PROCESS_TEXT) {
+            val shared = intent.getStringExtra(Intent.EXTRA_TEXT) ?: intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()
+            val term = com.tailcheck.ui.searchTermIn(shared)
+            if (term != null) {
+                // No address, but a ticker or name ("$BONK"): search for it on the Check tab.
+                com.tailcheck.ui.CheckRequest.query.value = term
+                pending.value = "check"
+            } else {
+                android.widget.Toast.makeText(this, "No Solana token address found in what you shared.", android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
     }
 }
 

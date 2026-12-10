@@ -30,10 +30,10 @@ Most Solana tokens live in the long tail: thousands of new launches a day, most 
 - A **high-risk verdict makes the phone buzz.**
 
 **2. Radar: what's moving, already risk-checked**
-Trending and brand-new Solana pools from CoinGecko, each scored by the same engine, with high-risk tokens hidden by default.
+Trending and brand-new Solana pools from CoinGecko, each scored by the same rules (a quick check from the pool data; opening a token runs the full check), with high-risk tokens hidden by default.
 
 **3. Watchlist alerts that reach your pocket**
-Watch any token and Tailcheck checks it every 15 minutes in the background. It sends a push notification when:
+Watch any token and Tailcheck re-checks it in the background (about every 15 minutes, Android's shortest interval for background work). It sends a notification when:
 - the price moves more than your threshold;
 - liquidity is pulled;
 - the creator regains mint or freeze authority;
@@ -44,7 +44,7 @@ Thresholds are set per token, and a test alert confirms notifications work. A **
 **4. Wallet: risk check and SOL clean-up**
 - **Connect** with Mobile Wallet Adapter through Seeker Connect, using **Sign In With Solana**: one free signature proves you own the wallet, and no transaction is sent.
 - See your holdings with a verdict on each, a count of lower-risk / caution / high-risk tokens, and **Watch all** for the risky ones.
-- **Reclaim SOL:** most Solana wallets have dozens of empty or worthless token accounts, each holding about 0.002 SOL of rent. Tailcheck finds them, builds the close (and optionally burn-and-close) transactions, and you approve them in your wallet. Nothing is burned without an explicit tick, and the backend refuses to burn NFTs, Seeker Genesis Tokens or anything worth $2 or more.
+- **Reclaim SOL:** most Solana wallets have dozens of empty or worthless token accounts, each holding up to about 0.002 SOL of rent. Tailcheck finds them, builds the close (and optionally burn-and-close) transactions, and you approve them in your wallet. Nothing is burned without an explicit tick, and the backend refuses to burn NFTs, Seeker Genesis Tokens or anything worth $2 or more.
 - **Seeker Genesis Token detection:** wallets holding a Seeker Genesis Token get a "Seeker verified" badge once they sign in.
 - **Security sweep:** finds token approvals someone can still spend (delegates), trap tokens, frozen accounts and spam airdrops named like websites, and fixes them in one approval (revoke + destroy spam).
 - **Look up any wallet** read-only, without connecting.
@@ -86,7 +86,7 @@ CoinGecko data is the core of every screen, through the CoinGecko Pro API (Analy
 | Name search and copycat detection | `/search`, `/coins/{id}` (listed Solana address), `/onchain/search/pools` |
 | Shared pool links | `/onchain/networks/solana/pools/{addr}` |
 
-Every screen shows **"Powered by CoinGecko API"**, linked, per CoinGecko's attribution guide.
+Every screen that shows CoinGecko data carries **"Powered by CoinGecko API"**, linked, per CoinGecko's attribution guide.
 
 ## How Solana is used
 
@@ -110,15 +110,15 @@ Seeker / Android phone                         Cloudflare Worker (backend/)     
 
 - **No API key in the APK.** The app only knows the proxy URL. The CoinGecko key is a Worker secret and never reaches the device or the repository.
 - The proxy validates every input, caches responses (60 s token, 45 s watch, 180 s radar), rate-limits each client to 120 requests a minute, and never forwards upstream error bodies.
-- The **verdict engine** (`backend/src/verdict.ts`) is deterministic, with every threshold in one table. Its rules and thresholds are documented in [`backend/API.md`](backend/API.md#verdict-engine). It is calibrated on real tokens: BONK, JUP, WIF and USDC come out lower risk; SKR's live mint authority is explained, not red-flagged; and a fresh pump.fun token with $1k liquidity is high risk.
+- The **verdict engine** (`backend/src/verdict.ts`) is deterministic, with every threshold in one table. Its rules and thresholds are documented in [`backend/API.md`](backend/API.md#verdict-engine). It is calibrated on real tokens: BONK, JUP, WIF, USDC and SKR come out lower risk (SKR's live mint authority is explained, not red-flagged), a long-dead coin with $6k liquidity is never called lower risk, and a fresh pump.fun token with $1k liquidity is high risk.
 
 ## Try it (judges)
 
 1. Install [tailcheck.apk](https://github.com/bchuazw/tailcheck/releases/latest/download/tailcheck.apk) on a Seeker or any Android 8+ phone. You need a Solana wallet app for the wallet features (Seed Vault Wallet, Phantom, Solflare, …). On an emulator, Solana Mobile's *fakewallet* works.
-2. **Check:** type *bonk* and look at the copycat flag, or tap *Try one → A copycat BONK*, or paste any pump.fun link. Then scroll: chart, safety checks, market, holders, links. Tap **Share** for the verdict card.
-3. **Radar:** switch between *Trending* and *New pools*, and turn *Hide high risk* off to see what it filters.
-4. **Watch & alert** on any token. In *Watchlist*, tap the sliders icon and *Send a test alert*, then *Add widget*.
-5. **Wallet:** tap *Connect with Seeker* and approve the Sign In With Solana request. Your holdings get verdicts. If you have empty token accounts, **Clean up** reclaims their SOL after you approve in your wallet. Without a wallet, paste any address under *Or look up any wallet*.
+2. **Check:** type *skr* or *bonk*: the real coin is listed first and copycats are flagged (open one: "Not the real $SKR", trading hidden). Or tap *Try one → A copycat BONK*, or paste any pump.fun link. Then scroll: chart, safety checks, market, holders, links. Tap **Share** for the verdict card.
+3. **Radar:** switch between *Trending* and *Just launched*, and turn *Hide high risk* off to see what it filters.
+4. **Watch & alert** on any token. In *Watchlist*, tap *Send test alert*, then *Add widget*; the sliders icon sets each token's thresholds.
+5. **Wallet:** tap *Connect wallet* (*Connect with Seeker* on a Seeker) and approve the Sign In With Solana request. Your holdings get verdicts. If you have empty token accounts, **Clean up** reclaims their SOL after you approve in your wallet. Without a wallet, paste any address under *Or look up any wallet*.
 6. Long-press the app icon for shortcuts, and add the *Check token* tile in Quick Settings.
 
 ## Build from source

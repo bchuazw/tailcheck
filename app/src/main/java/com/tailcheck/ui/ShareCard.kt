@@ -41,7 +41,8 @@ object ShareCard {
             shareDetail(r)?.let { append(" — ").append(it.replaceFirstChar { c -> c.lowercaseChar() }) }
             append(" · checked with Tailcheck\n")
             append("What this means: ").append(whatThisMeans(r.verdict.level, r.isYoungLowRisk())).append("\n")
-            append(r.mint).append(" · data: CoinGecko · not financial advice")
+            append(r.mint).append(" · data: CoinGecko · not financial advice\n")
+            append("Check any token before you buy: https://tailcheck.pages.dev")
         }
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "image/png"

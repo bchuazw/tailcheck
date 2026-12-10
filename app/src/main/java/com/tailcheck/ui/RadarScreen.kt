@@ -128,6 +128,11 @@ fun RadarScreen(onOpen: (String) -> Unit) {
                             }
                         }
                         items(shown, key = { it.mint + kind }) { p -> RadarRow(p) { onOpen(p.mint) } }
+                        // Everything was hidden (normal for brand-new launches): show a few, so the tab is never blank.
+                        if (shown.isEmpty() && hidden > 0) {
+                            item { Caption("Why they're hidden: a few of them, with their verdicts.", Modifier.padding(top = 4.dp)) }
+                            items(list.filter { it.level == "high" }.take(3), key = { "preview" + it.mint + kind }) { p -> RadarRow(p) { onOpen(p.mint) } }
+                        }
                         if (list.isEmpty()) item { Caption("Nothing to show right now. Pull down to refresh.") }
                         item { AttributionLine(attribution) }
                     }

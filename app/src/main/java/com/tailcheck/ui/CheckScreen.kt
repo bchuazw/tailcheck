@@ -113,6 +113,11 @@ fun CheckScreen(
     LaunchedEffect(requested) {
         if (requested != null) { hint = requested; CheckRequest.hint.value = null }
     }
+    // A ticker or name shared from another app ("$BONK"): search for it here.
+    val requestedQuery = CheckRequest.query.value
+    LaunchedEffect(requestedQuery) {
+        if (requestedQuery != null) { input = requestedQuery; hint = null; CheckRequest.query.value = null }
+    }
 
     // Name / ticker search: what the field holds when it isn't an address or a link.
     val query = input.trim().removePrefix("$").trim()
@@ -197,7 +202,7 @@ fun CheckScreen(
                 onValueChange = { input = it; hint = null },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
-                placeholder = { Text("Paste an address or link, or type a name like BONK", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                placeholder = { Text("Address, link, or a name like BONK", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 leadingIcon = { Icon(Icons.Filled.Search, null) },
                 trailingIcon = {
                     IconButton(onClick = {
@@ -264,6 +269,7 @@ fun CheckScreen(
                 }
             }
         }
+        item { AttributionLine(null) }
         item { Spacer(Modifier.height(16.dp)) }
     }
 }
@@ -364,12 +370,27 @@ const val NO_ADDRESS_IN_CLIPBOARD ="Your clipboard doesn't contain a Solana toke
 /** A hint for the Check tab from outside it (the "paste" shortcut or link). */
 object CheckRequest {
     val hint = mutableStateOf<String?>(null)
+    /** A name or ticker to search for (shared text with no address in it). */
+    val query = mutableStateOf<String?>(null)
+}
+
+private val TICKER = Regex("""\$([A-Za-z][A-Za-z0-9]{1,14})\b""")
+private val SPACES = Regex("""\s+""")
+
+/** "$BONK", "bonk" or "Seeker token" from shared text with no address: a name to search for, or null. */
+fun searchTermIn(text: String?): String? {
+    val t = text?.trim().orEmpty()
+    if (t.isEmpty()) return null
+    TICKER.find(t)?.let { return it.groupValues[1] }
+    if (t.contains('/') || t.length !in 2..30 || t.split(SPACES).size > 3) return null
+    return t
 }
 
 private val SAMPLES = listOf(
     "BONK · a well-known meme coin" to "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
     "JUP · Jupiter's token" to "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN",
     "SKR · Seeker's token" to "SKRbvo6Gf7GondiT3BbTfuRDPqLWei4j2Qy2NPGZhW3",
+    "A copycat SKR · same ticker, not Seeker's token" to "2Q1vCwW9hN2bcC8a8d4qhZgMyegMgZHPm2E6ivQpeyo2",
     "A copycat BONK · same name, different token" to "BonkUg9t46HnxF4erZzmnB4Ae6oEcDS4V66zqUoUhwWY",
 )
 
