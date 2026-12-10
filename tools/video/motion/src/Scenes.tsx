@@ -169,7 +169,7 @@ export const Tech: React.FC<{beat: Beat}> = ({beat}) => {
     );
   };
   const keyS = spring({frame: f - tKey, fps, config: {damping: 14}});
-  const n = Math.round(interpolate(f, [t97, t97 + 30], [0, 101], clamp));
+  const n = Math.round(interpolate(f, [t97, t97 + 30], [0, 103], clamp));
   const evS = spring({frame: f - tEvery, fps, config: {damping: 15}});
   const kS = spring({frame: f - 2, fps, config: {damping: 200}});
 
@@ -198,7 +198,7 @@ export const Tech: React.FC<{beat: Beat}> = ({beat}) => {
             <div style={{fontFamily: inter, fontWeight: 600, fontSize: 26, color: C.text}}>tests passing</div>
           </div>
           <div style={{display: 'flex', flexWrap: 'wrap', gap: 5, marginTop: 14}}>
-            {Array.from({length: 101}).map((_, i) => (
+            {Array.from({length: 103}).map((_, i) => (
               <div key={i} style={{width: 15, height: 15, borderRadius: 4, background: i < n ? C.mint : 'rgba(255,255,255,0.08)'}} />
             ))}
           </div>

@@ -8,7 +8,7 @@ Built for **Long Tail: a CoinGecko API hackathon on Solana** (Superteam Earn), S
 |---|---|---|---|---|---|
 | ![Check](docs/screens/01-check.png) | ![Search](docs/screens/08-search.png) | ![Copycat verdict](docs/screens/02-high-risk.png) | ![Crypto safety basics](docs/screens/07-guide.png) | ![Radar: Seeker tab](docs/screens/09-seeker.png) | ![Watchlist](docs/screens/05-watchlist.png) |
 
-**Download the APK:** [tailcheck.apk (latest release)](https://github.com/bchuazw/tailcheck/releases/latest/download/tailcheck.apk) · **Demo video (2½ min):** [youtu.be/5vJSR8PxvE0](https://youtu.be/5vJSR8PxvE0) · **API:** `https://tailcheck-api.brian-aa8.workers.dev`
+**Download the APK:** [tailcheck.apk (latest release)](https://github.com/bchuazw/tailcheck/releases/latest/download/tailcheck.apk) · **Demo video (2½ min):** [youtu.be/XK7aVBjyia4](https://youtu.be/XK7aVBjyia4) · **API:** `https://tailcheck-api.brian-aa8.workers.dev`
 
 ---
 
