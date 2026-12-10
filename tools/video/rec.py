@@ -194,6 +194,14 @@ def v03():  # search a name -> copycat -> check the real one
         tap('Copycat'); wait(8); tap('Check the real one'); wait(8)
 
 
+def v03s():  # search "skr" -> the copycat named "Seeker" -> check the real SKR
+    home_app('Check')
+    with Rec('v03s-copycat'):
+        wait(1); tap('Address, link, or a name|Paste an address or link'); text('skr'); wait(5); key(4); wait(1.5)
+        tap('Copycat'); wait(8); swipe(1500, 1150, 900); wait(2.5); swipe(1150, 1500, 900); wait(1.5)
+        tap('Check the real one'); wait(8)
+
+
 def v04():  # exit check on the real BONK
     link('tailcheck://token/DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263'); wait(8)
     with Rec('v04-exit'):
@@ -228,7 +236,7 @@ def v08():  # 3 rules card + the 2-minute guide
         adb('shell', 'input', 'swipe', '900', '1100', '150', '1100', '300'); wait(2.5)
 
 
-SCENES.update({'v01': v01, 'v02': v02, 'v03': v03, 'v04': v04, 'v05': v05, 'v06': v06, 'v07': v07, 'v08': v08})
+SCENES.update({'v03s': v03s, 'v01': v01, 'v02': v02, 'v03': v03, 'v04': v04, 'v05': v05, 'v06': v06, 'v07': v07, 'v08': v08})
 
 if __name__ == '__main__':
     for s in sys.argv[1:]:

@@ -148,19 +148,22 @@ export const CFG: Record<string, Cfg> = {
     title: 'Copycats,\n*caught.',
     bullets: (b) => [
       {at: wordAt(b, 'flags'), text: 'Flagged right in search'},
-      {at: wordAt(b, 'not'), text: '“Not the real $BONK”', tone: 'red'},
+      {at: wordAt(b, 'calls'), text: 'Even named “Seeker”', tone: 'red'},
+      {at: wordAt(b, 'not'), text: '“Not the real $SKR”', tone: 'red'},
       {at: wordAt(b, 'hides'), text: 'Trading hidden', tone: 'red'},
       {at: wordAt(b, 'takes'), text: 'One tap to the real coin'},
     ],
     segs: [
-      {clip: 'v03-copycat', from: 4.6, to: 13.2, rate: 1.1},
-      {clip: 'v03-copycat', from: 13.6, to: 22.0, rate: 1.25},
+      {clip: 'v03s-copycat', from: 4.6, to: 13.6, rate: 1.1},
+      {clip: 'v03s-copycat', from: 14.6, to: 20.0, rate: 1.0},
+      {clip: 'v03r-real', from: 1.0, to: 9.0, rate: 1.1},
     ],
     callouts: [
-      {seg: 0, c0: 9.6, c1: 12.9, box: [0.03, 0.735, 0.97, 0.8], label: 'Copycat, flagged before you open it', tone: 'red', zoom: 1.4},
-      {seg: 1, c0: 14.0, c1: 16.0, box: [0.03, 0.122, 0.97, 0.268], label: 'Not the real $BONK', tone: 'red', zoom: 1.45},
-      {seg: 1, c0: 16.1, c1: 17.6, box: [0.61, 0.91, 0.975, 0.965], label: 'Trading hidden', tone: 'red', zoom: 1.6},
-      {seg: 1, c0: 17.8, c1: 21.8, box: [0.58, 0.22, 0.965, 0.258], label: 'One tap to the real one', zoom: 1.6},
+      {seg: 0, c0: 8.4, c1: 13.5, box: [0.03, 0.432, 0.97, 0.512], label: 'Copycat, flagged before you open it', tone: 'red', zoom: 1.4},
+      {seg: 1, c0: 14.8, c1: 16.8, box: [0.03, 0.122, 0.97, 0.268], label: 'Not the real $SKR', tone: 'red', zoom: 1.45},
+      {seg: 1, c0: 16.9, c1: 18.4, box: [0.6, 0.91, 0.975, 0.965], label: 'Trading hidden', tone: 'red', zoom: 1.6},
+      {seg: 1, c0: 18.5, c1: 20.0, box: [0.58, 0.22, 0.965, 0.258], label: 'One tap to the real one', zoom: 1.6},
+      {seg: 2, c0: 4.5, c1: 9.0, box: [0.03, 0.203, 0.62, 0.229], label: 'The real $SKR · Lower risk', zoom: 1.5, sfx: 'success'},
     ],
   },
   'v04-exit': {
@@ -172,11 +175,11 @@ export const CFG: Record<string, Cfg> = {
     segs: [
       {clip: 'v04-exit', from: 0.5, to: 4.8, rate: 1.2},
       {clip: 'v04-exit', from: 4.8, hold: 3.4},
-      {clip: 'v03-copycat', from: 17.0, hold: 4.3},
+      {clip: 'v03s-copycat', from: 17.0, hold: 4.3},
     ],
     callouts: [
       {seg: 1, c0: 0.0, c1: 3.4, box: [0.03, 0.505, 0.95, 0.55], label: 'Live sell quote from Jupiter', zoom: 1.5},
-      {seg: 2, c0: 0.2, c1: 4.3, box: [0.035, 0.655, 0.965, 0.727], label: 'No way to sell → red flag', tone: 'red', zoom: 1.45},
+      {seg: 2, c0: 0.2, c1: 4.3, box: [0.03, 0.563, 0.97, 0.627], label: 'No way to sell → red flag', tone: 'red', zoom: 1.45},
     ],
   },
   'v05-scan': {

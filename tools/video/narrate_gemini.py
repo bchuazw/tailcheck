@@ -7,7 +7,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, 'out', 'narr'); os.makedirs(OUT, exist_ok=True)
 MODEL, VOICE = os.environ.get('TTS_MODEL', 'gemini-3.1-flash-tts-preview'), 'Charon'
 STYLE = 'Say warmly and confidently, like an upbeat product-launch narrator: '
-SAY = [(re.compile(r'\bSOL\b'), 'sol')]
+SAY = [(re.compile(r'\bSOL\b'), 'sol'), (re.compile(r'\bSKR\b'), 'S K R')]
 TRIM = 'silenceremove=start_periods=1:start_threshold=-48dB:start_silence=0.05'
 
 env = open(sys.argv[1], encoding='utf-8').read()

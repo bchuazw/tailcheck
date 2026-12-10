@@ -59,10 +59,10 @@ export const Hook: React.FC<{beat: Beat}> = ({beat}) => {
   const Card: React.FC<{side: -1 | 1}> = ({side}) => (
     <div style={{position: 'absolute', left: 960 + side * 250, top: 600, transform: `translate(-50%,-50%) translateX(${(1 - cardIn) * side * 700}px) rotate(${side * 3 * (1 - cardIn)}deg)`, width: 430, padding: '28px 30px', borderRadius: 28, background: C.panel2, border: `1px solid ${C.line}`, boxShadow: '0 30px 80px rgba(0,0,0,0.5)'}}>
       <div style={{display: 'flex', alignItems: 'center', gap: 20}}>
-        <div style={{width: 84, height: 84, borderRadius: 42, background: 'linear-gradient(135deg,#FFB547,#F27A1A)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: grotesk, fontWeight: 700, fontSize: 44, color: '#2a1400'}}>B</div>
+        <div style={{width: 84, height: 84, borderRadius: 42, background: side === -1 ? '#f4f4f4' : '#5b6b80', border: side === -1 ? 'none' : '2px solid #8494a8', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: grotesk, fontWeight: 700, fontSize: 46, color: side === -1 ? '#0b0f14' : '#e8edf3'}}>S</div>
         <div>
-          <div style={{fontFamily: grotesk, fontWeight: 700, fontSize: 46, color: C.text}}>$BONK</div>
-          <div style={{fontFamily: inter, fontWeight: 500, fontSize: 24, color: C.mid}}>Bonk</div>
+          <div style={{fontFamily: grotesk, fontWeight: 700, fontSize: 46, color: C.text}}>$SKR</div>
+          <div style={{fontFamily: inter, fontWeight: 500, fontSize: 24, color: C.mid}}>Seeker</div>
         </div>
       </div>
       {side === -1 && (
