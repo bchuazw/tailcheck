@@ -1,6 +1,6 @@
 {
  "fps": 30,
- "total": 134.4,
+ "total": 135.0,
  "drop": 10.8,
  "beats": [
   {
@@ -983,7 +983,7 @@
    "id": "v07-watch",
    "title": "Alerts in your pocket",
    "start": 76.8,
-   "dur": 15.0,
+   "dur": 15.6,
    "pre": 0.4,
    "narr": 13.677583,
    "audio": "narr/v07-watch.wav",
@@ -1208,7 +1208,7 @@
   {
    "id": "v08-beginner",
    "title": "Built for beginners",
-   "start": 91.8,
+   "start": 92.4,
    "dur": 7.8,
    "pre": 0.4,
    "narr": 6.589417,
@@ -1304,7 +1304,7 @@
   {
    "id": "v09-wallet",
    "title": "Sign in, then clean up",
-   "start": 99.6,
+   "start": 100.2,
    "dur": 15.6,
    "pre": 0.4,
    "narr": 14.462042,
@@ -1480,7 +1480,7 @@
   {
    "id": "v10-built",
    "title": "How it's built",
-   "start": 115.2,
+   "start": 115.8,
    "dur": 12.0,
    "pre": 0.4,
    "narr": 10.612958,
@@ -1636,7 +1636,7 @@
   {
    "id": "v11-close",
    "title": "Tailcheck",
-   "start": 127.2,
+   "start": 127.8,
    "dur": 7.2,
    "pre": 0.4,
    "narr": 2.445583,

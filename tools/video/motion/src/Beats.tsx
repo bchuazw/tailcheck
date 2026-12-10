@@ -137,7 +137,7 @@ export const CFG: Record<string, Cfg> = {
     ],
     callouts: [
       {seg: 0, c0: 10.5, c1: 13.1, box: [0.165, 0.845, 0.3, 0.94], label: 'Share → Tailcheck', zoom: 1.55, sfx: 'click'},
-      {seg: 2, c0: 0.5, c1: 2.6, box: [0.03, 0.295, 0.97, 0.385], label: 'Caution, in plain English', zoom: 1.3},
+      {seg: 2, c0: 0.5, c1: 2.6, box: [0.03, 0.295, 0.97, 0.385], label: 'Plain-English verdict · score 32/100', zoom: 1.3},
       {seg: 3, c0: 0.0, c1: 3.5, box: [0.03, 0.4, 0.97, 0.57], label: 'Minutes old · little money behind it', zoom: 1.3},
       {seg: 5, c0: 0.0, c1: 1.5, box: [0.8, 0.2, 0.885, 0.31], label: 'Points add up to the score', zoom: 1.55},
       {seg: 6, c0: 10.6, c1: 21.0, box: [0.0, 0.7, 1.0, 0.965], label: 'Tap ? to learn the word', zoom: 1.25},
@@ -235,7 +235,7 @@ export const CFG: Record<string, Cfg> = {
       {seg: 2, c0: 0.0, c1: 3.9, box: [0.15, 0.3, 0.86, 0.57], label: 'Price · liquidity · new red flags', zoom: 1.3},
       {seg: 3, c0: 12.5, c1: 15.4, box: [0.02, 0.055, 0.98, 0.14], label: 'A real push alert', zoom: 1.3, below: true, sfx: 'scan'},
       {seg: 4, c0: 16.2, c1: 18.0, box: [0.04, 0.06, 0.96, 0.19], label: 'Home-screen widget', zoom: 1.3, below: true},
-      {seg: 5, c0: 20.5, c1: 22.8, box: [0.04, 0.215, 0.48, 0.315], label: 'Quick Settings button', zoom: 1.4},
+      {seg: 5, c0: 20.5, c1: 23.8, box: [0.04, 0.215, 0.48, 0.315], label: 'Quick Settings button', zoom: 1.4},
     ],
   },
   'v08-beginner': {
@@ -300,10 +300,10 @@ export const PhoneBeat: React.FC<{beat: Beat}> = ({beat}) => {
       <Headline kicker={cfg.kicker} text={cfg.title} exitAt={exitAt} />
       <Bullets items={cfg.bullets(beat)} y={cfg.bulletsY ?? 470} exitAt={exitAt} />
       {cfg.extra && <ExitFade at={exitAt}>{cfg.extra(beat)}</ExitFade>}
+      <Marks icon={staticFile('icon.png')} />
       <SeekerChip />
       <Phone segs={cfg.segs} callouts={cfg.callouts} masks={cfg.masks} dur={beat.dur} enter={cfg.enter} exit={cfg.exit} />
       <Captions beat={beat} layout="left" />
-      <Marks icon={staticFile('icon.png')} />
       <Sequence durationInFrames={20}><Audio src={staticFile('sfx/whoosh.wav')} volume={0.16} /></Sequence>
       {cfg.callouts.map((c, i) => {
         const fx = c.sfx ?? (c.tone === 'red' ? 'alert' : 'pop');

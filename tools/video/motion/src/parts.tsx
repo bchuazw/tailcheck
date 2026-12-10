@@ -163,7 +163,7 @@ export const Marks: React.FC<{icon: string}> = ({icon}) => (
       <img src={icon} style={{width: 38, height: 38, borderRadius: 10}} />
       <div style={{fontFamily: grotesk, fontWeight: 700, fontSize: 26, color: C.text}}>Tailcheck</div>
     </div>
-    <div style={{position: 'absolute', right: 56, bottom: 40, fontFamily: inter, fontWeight: 500, fontSize: 19, color: C.mid, display: 'flex', alignItems: 'center', gap: 8}}>
+    <div style={{position: 'absolute', left: 150, top: 52, fontFamily: inter, fontWeight: 500, fontSize: 19, color: C.mid, display: 'flex', alignItems: 'center', gap: 8}}>
       <div style={{width: 8, height: 8, borderRadius: 4, background: C.mint}} />
       Powered by CoinGecko API
     </div>

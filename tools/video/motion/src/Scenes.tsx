@@ -142,13 +142,19 @@ export const Tech: React.FC<{beat: Beat}> = ({beat}) => {
 
   const Node: React.FC<{x: number; y: number; t: number; title: string; lines: string[]; accent?: string; w?: number}> = ({x, y, t, title, lines, accent = C.mint, w = 420}) => {
     const s = spring({frame: f - t, fps, config: {damping: 15, stiffness: 140}});
+    // glow peaks as the narrator names the node, then settles
+    const g = interpolate(f, [t, t + 8, t + 40], [0, 1, 0.3], clamp);
+    const ghost = interpolate(f, [0, 12], [0, 1], clamp) * (1 - s);
     return (
-      <div style={{position: 'absolute', left: x, top: y, width: w, padding: '26px 28px', borderRadius: 26, background: C.panel2, border: `1.5px solid ${s > 0.5 ? accent + '66' : C.line}`, boxShadow: `0 20px 60px rgba(0,0,0,0.45), 0 0 50px ${accent}1a`, opacity: s, transform: `translateY(${(1 - s) * 40}px) scale(${0.9 + 0.1 * s})`}}>
+      <>
+      {ghost > 0.01 && <div style={{position: 'absolute', left: x, top: y, width: w, height: 150, borderRadius: 26, border: `1.5px dashed rgba(255,255,255,0.14)`, opacity: ghost}} />}
+      <div style={{position: 'absolute', left: x, top: y, width: w, padding: '26px 28px', borderRadius: 26, background: C.panel2, border: `1.5px solid ${s > 0.5 ? accent + '66' : C.line}`, boxShadow: `0 20px 60px rgba(0,0,0,0.45), 0 0 ${30 + 70 * g}px ${accent}${Math.round(26 + 60 * g).toString(16).padStart(2, '0')}`, opacity: s, transform: `translateY(${(1 - s) * 40}px) scale(${0.9 + 0.1 * s + 0.03 * g})`}}>
         <div style={{fontFamily: grotesk, fontWeight: 700, fontSize: 36, color: C.text, marginBottom: 10}}>{title}</div>
         {lines.map((l, i) => (
           <div key={i} style={{fontFamily: inter, fontWeight: 500, fontSize: 23, color: C.mid, lineHeight: 1.45}}>{l}</div>
         ))}
       </div>
+      </>
     );
   };
   const Link: React.FC<{x1: number; x2: number; y: number; t: number; label?: string}> = ({x1, x2, y, t, label}) => {

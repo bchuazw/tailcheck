@@ -16,7 +16,7 @@ script = json.load(open(os.path.join(VIDEO, 'script.json'), encoding='utf-8'))['
 narr = json.load(open(os.path.join(VIDEO, 'out', 'narration.json')))
 
 PRE = {'v01-hook': 0.6}
-POST = {'v11-close': 3.8, 'v10-built': 0.8}
+POST = {'v11-close': 3.8, 'v10-built': 0.8, 'v07-watch': 1.1}
 
 
 def norm(w):

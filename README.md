@@ -48,7 +48,7 @@ Thresholds are set per token, and a test alert confirms notifications work. A **
 - **Seeker Genesis Token detection:** wallets holding a Seeker Genesis Token get a "Seeker verified" badge once they sign in.
 - **Security sweep:** finds token approvals someone can still spend (delegates), trap tokens, frozen accounts and spam airdrops named like websites, and fixes them in one approval (revoke + destroy spam).
 - **Look up any wallet** read-only, without connecting.
-- A **devnet test mode** (bottom of the Wallet tab) runs the full clean-up with test tokens. The demo video shows a real devnet clean-up: 5 accounts closed, the rent returned to the wallet. Public devnet RPCs block cloud servers, so in this mode the phone reads devnet itself and sends a snapshot; the proxy only builds the transaction.
+- A **devnet test mode** (bottom of the Wallet tab) runs the full clean-up with test tokens. The demo video shows a real devnet clean-up: 4 empty accounts closed in one approval and their rent returned to the wallet ([the transaction on Solscan](https://solscan.io/tx/4T6YFCHd8cc9ju7Cbt4RkjkKN1jYpJ681kmFRKXJokE1FVz8Zpv85XxVjY7eXAG4DhNt6c2DC3FkrXrubVT5b7wk?cluster=devnet)). Public devnet RPCs block cloud servers, so in this mode the phone reads devnet itself and sends a snapshot; the proxy only builds the transaction.
 
 **5. Made for people new to crypto**
 - A 2-minute **Crypto safety basics** guide (what a token is, copycats, can you get out, your recovery phrase, signing in vs paying, how Tailcheck helps) and a plain-English glossary of 30+ terms.
@@ -129,7 +129,7 @@ Seeker / Android phone                         Cloudflare Worker (backend/)     
 ./gradlew testDebugUnitTest             # address extraction + alert rules
 
 # Backend
-cd backend && npm install && npm test   # 64 tests: verdict engine, routes, burn safety, SIWS verification
+cd backend && npm install && npm test   # 97 tests: verdict engine, routes, burn safety, SIWS verification
 npx wrangler secret put COINGECKO_API_KEY
 npx wrangler deploy
 ```
