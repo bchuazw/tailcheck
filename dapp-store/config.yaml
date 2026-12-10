@@ -4,7 +4,7 @@
 publisher:
   name: Tailcheck
   website: https://tailcheck.pages.dev
-  email: REPLACE_WITH_PUBLISHER_EMAIL  # the publisher's contact email: fill in at publish time (kept out of the public repo)
+  email: kinneastNFT@outlook.com
 app:
   name: Tailcheck
   android_package: com.tailcheck
